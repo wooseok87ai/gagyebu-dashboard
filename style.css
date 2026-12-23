@@ -71,3 +71,4 @@ select.chip{appearance:none;-webkit-appearance:none;padding-right:28px;backgroun
 .skeleton{height:120px;border-radius:16px;background:linear-gradient(90deg,#EEF0F3,#F7F8FA,#EEF0F3);background-size:200% 100%;animation:sh 1.4s infinite}
 @keyframes sh{to{background-position:-200% 0}}
 @media (prefers-reduced-motion:reduce){.skeleton{animation:none}}
+.catrow .track{height:8px;border-radius:4px;background:#EEF0F3;overflow:hidden;display:block}.catrow .track i{display:block;height:100%;background:#EA7A2C;border-radius:4px}

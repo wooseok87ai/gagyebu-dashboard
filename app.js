@@ -171,9 +171,10 @@
     var m = monthData(ym) || { income: 0, expense: 0, saving: 0, invest: 0, debt: 0 };
     // 연 단위 합계 (선택 월이 속한 해, 1월~기록이 있는 마지막 달)
     var yrKey = ym.slice(0, 4), lastM = Number(ym.slice(5, 7));
-    var Y = { income: 0, expense: 0, saving: 0, invest: 0, debt: 0, fromSavings: 0, duesAdj: 0, n: 0 }, PY = { expense: 0, income: 0, n: 0 };
+    var Y = { income: 0, expense: 0, saving: 0, invest: 0, debt: 0, fromSavings: 0, duesAdj: 0, n: 0 }, PY = { expense: 0, income: 0, n: 0 }, YC = {};
     monthsOfYear(yrKey).forEach(function (k, i) {
-      var x = monthData(k); if (x && i < lastM) { Y.income += x.income; Y.expense += x.expense; Y.saving += x.saving; Y.invest += x.invest; Y.debt += x.debt; Y.fromSavings += x.fromSavings || 0; Y.duesAdj += x.duesAdj || 0; Y.n++; }
+      var x = monthData(k); if (x && i < lastM) { Y.income += x.income; Y.expense += x.expense; Y.saving += x.saving; Y.invest += x.invest; Y.debt += x.debt; Y.fromSavings += x.fromSavings || 0; Y.duesAdj += x.duesAdj || 0; Y.n++;
+        Object.keys(x.expenseByCat || {}).forEach(function (c) { YC[c] = (YC[c] || 0) + x.expenseByCat[c]; }); }
     });
     monthsOfYear(String(Number(yrKey) - 1)).forEach(function (k, i) {
       var x = monthData(k); if (x && i < lastM) { PY.income += x.income; PY.expense += x.expense; PY.n++; }
@@ -183,6 +184,16 @@
     var pe = Y.expense / base, ps = save / base;
     var yLabel = yrKey + '년' + (lastM < 12 ? ' (1~' + lastM + '월)' : '');
     var yoy = PY.n ? Y.expense - PY.expense : null;
+
+    // 카테고리별 지출 비율 (연 단위)
+    var yCats = sortedCats(YC, 9), yct = yCats.reduce(function (a, c) { return a + c.v; }, 0);
+    var cmax = yCats.length ? yCats[0].v : 1;
+    var catCard = yct ? '<section class="card"><div class="row"><h2>카테고리별 지출</h2><span class="muted">' + esc(yLabel) + '</span></div>' +
+      yCats.map(function (c) {
+        return '<div class="catrow" style="grid-template-columns:76px 1fr 40px 56px"><span>' + esc(c.name) + '</span>' +
+          '<span class="track" aria-hidden="true"><i style="width:' + pct(c.v / cmax, 1) + '"></i></span><span class="pct">' + pct(c.v / yct) + '</span><span class="amt">' + man(c.v) + '</span></div>';
+      }).join('') +
+      '<div class="row muted divider"><span>월평균 지출 ' + man(Y.n ? yct / Y.n : 0) + '</span><a href="#flow" class="muted" style="text-decoration:none">월별로 보기 ›</a></div></section>' : '';
 
     // 눈에 띄는 것
     var ins = [];
@@ -222,7 +233,8 @@
       '<div class="row muted divider" style="flex-wrap:wrap"><span>월평균 수입 ' + man(Y.n ? Y.income / Y.n : 0) + ' · 지출 ' + man(Y.n ? Y.expense / Y.n : 0) + '</span>' +
       (yoy != null ? '<span class="' + (yoy > 0 ? 'down' : 'up') + '">지출 작년 같은 기간보다 ' + manSigned(yoy) + '</span>' : '') + '</div></section>' +
 
-      (ins.length ? '<section class="card"><h2>' + Number(ym.slice(5)) + '월에 눈에 띄는 것</h2>' + ins.map(function (x) { return '<div class="insight"><span class="dot" style="background:' + x[0] + '"></span><span>' + x[1] + '</span></div>'; }).join('') + '</section>' : '');
+      (ins.length ? '<section class="card"><h2>' + Number(ym.slice(5)) + '월에 눈에 띄는 것</h2>' + ins.map(function (x) { return '<div class="insight"><span class="dot" style="background:' + x[0] + '"></span><span>' + x[1] + '</span></div>'; }).join('') + '</section>' : '') +
+      catCard;
   }
   function stat(label, v, cls, small) { return '<div class="stat"><div class="label">' + esc(label) + '</div><div class="v ' + (small ? 'sm ' : '') + cls + '">' + v + '</div></div>'; }
 
