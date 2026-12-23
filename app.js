@@ -158,7 +158,9 @@
       var ha = a[i] / top * H, hb = b[i] / top * H;
       return '<rect x="' + x.toFixed(1) + '" y="' + (H - ha).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + ha.toFixed(1) + '" rx="2" fill="#2563EB" fill-opacity="' + op + '"/>' +
         '<rect x="' + (x + bw + 1).toFixed(1) + '" y="' + (H - hb).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + hb.toFixed(1) + '" rx="2" fill="#EA7A2C" fill-opacity="' + op + '"/>' +
-        '<text x="' + (i * step + step / 2).toFixed(1) + '" y="' + (H + 14) + '" text-anchor="middle" font-size="10" fill="' + (ym === sel ? '#1F2328' : '#4B5563') + '" font-weight="' + (ym === sel ? 700 : 400) + '">' + Number(ym.slice(5)) + '</text>';
+        '<text x="' + (i * step + step / 2).toFixed(1) + '" y="' + (H + 14) + '" text-anchor="middle" font-size="10" fill="' + (ym === sel ? '#1F2328' : '#4B5563') + '" font-weight="' + (ym === sel ? 700 : 400) + '">' + Number(ym.slice(5)) + '</text>' +
+        (monthData(ym) ? '<rect data-act="pickm" data-ym="' + ym + '" x="' + (i * step).toFixed(1) + '" y="-10" width="' + step.toFixed(1) + '" height="' + (H + 30) + '" fill="transparent" style="cursor:pointer"><title>' + Number(ym.slice(5)) + '월 보기</title></rect>' : '') +
+        (ym === sel ? '<rect x="' + (i * step + 1).toFixed(1) + '" y="-8" width="' + (step - 2).toFixed(1) + '" height="' + (H + 26) + '" rx="4" fill="#1F2328" fill-opacity="0.05" pointer-events="none"/>' : '');
     }).join('');
     return '<div class="chart"><svg viewBox="0 -10 ' + W + ' ' + (H + 30) + '" role="img" aria-label="' + esc(aria) + '">' + grid + bars +
       '<line x1="0" x2="' + (W - padR + 2) + '" y1="' + H + '" y2="' + H + '" stroke="#D1D5DB"/></svg></div>';
@@ -260,9 +262,10 @@
     var mi = pick(m, 'income'), me = pick(m, 'expense');
     var sr = mi ? (mi - me) / mi : null;
 
-    var opts = availableMonths().map(function (k) { return '<option value="' + k + '"' + (k === ym ? ' selected' : '') + '>' + ymLabel(k) + '</option>'; }).join('');
+    var years = availableMonths().map(function (k) { return k.slice(0, 4); }).filter(function (y, i, a) { return a.indexOf(y) === i; });
+    var opts = years.map(function (y) { return '<option value="' + y + '"' + (y === yr ? ' selected' : '') + '>' + y + '년</option>'; }).join('');
     var whos = ['함께'].concat(whoList());
-    var chips = '<div class="chips"><label class="sr" style="position:absolute;left:-9999px" for="msel">월 선택</label><select id="msel" class="chip" data-act="month">' + opts + '</select>' +
+    var chips = '<div class="chips"><label class="sr" style="position:absolute;left:-9999px" for="msel">연도 선택</label><select id="msel" class="chip" data-act="year">' + opts + '</select>' +
       whos.map(function (w) { return '<button class="chip" data-act="who" data-who="' + esc(w) + '" aria-pressed="' + (state.who === w) + '">' + esc(w) + '</button>'; }).join('') + '</div>';
 
     var incCats = sortedCats(pickCats(m, 'income'));
@@ -288,7 +291,8 @@
       '<section class="card"><div class="row"><h2>월별 수입과 지출</h2><span class="muted">' + yr + '년' + (state.who !== '함께' ? ' · ' + esc(state.who) : '') + '</span></div>' +
       '<div class="legend" style="font-size:12px"><span><i class="sw" style="background:#2563EB"></i>수입</span><span><i class="sw" style="background:#EA7A2C"></i>지출</span></div>' +
       barPair(months, inc, exp, ym, yr + '년 월별 수입과 지출') +
-      '<div class="grid3 divider">' + stat('올해 수입', man(yi), '', true) + stat('올해 지출', man(ye), '', true) + stat(Number(ym.slice(5)) + '월 저축률', sr == null ? '-' : pct(sr), '', true) + '</div></section>' +
+      '<div class="note" style="margin-top:-4px">막대를 누르면 그 달 내역이 아래에 나와요. 지금: ' + Number(ym.slice(5)) + '월</div>' +
+      '<div class="grid3 divider">' + stat(yr + '년 수입', man(yi), '', true) + stat(yr + '년 지출', man(ye), '', true) + stat(Number(ym.slice(5)) + '월 저축률', sr == null ? '-' : pct(sr), '', true) + '</div></section>' +
 
       '<section class="card"><div class="row"><h2>' + Number(ym.slice(5)) + '월 수입</h2><span class="inc" style="font-size:15px;font-weight:700">' + won(mi) + '</span></div>' +
       (incCats.length ? '<div class="muted">항목별</div>' + incBlock + whoSplit : '<p class="note">이 달 수입 기록이 없어요.</p>') + '</section>' +
@@ -413,6 +417,7 @@
     if (act === 'refresh') refresh(true);
     else if (act === 'settings') { setupOpen = true; render(); }
     else if (act === 'cancel') { setupOpen = false; render(); }
+    else if (act === 'pickm') { state.month = t.getAttribute('data-ym'); render(); }
     else if (act === 'who') { state.who = t.getAttribute('data-who'); render(); }
     else if (act === 'wview') { state.wealthView = t.getAttribute('data-v'); render(); }
     else if (act === 'forget') {
@@ -461,6 +466,12 @@
 
   app.addEventListener('change', function (e) {
     if (e.target.getAttribute('data-act') === 'month') { state.month = e.target.value; render(); }
+    if (e.target.getAttribute('data-act') === 'year') {
+      var y = e.target.value, cur = state.month || state.data.ledger.latestMonth;
+      var inY = availableMonths().filter(function (k) { return k.slice(0, 4) === y; });
+      var same = y + cur.slice(4);
+      state.month = inY.indexOf(same) >= 0 ? same : inY[0]; render();
+    }
   });
   window.addEventListener('hashchange', function () { render(); window.scrollTo(0, 0); });
   document.addEventListener('visibilitychange', function () {
