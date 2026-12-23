@@ -169,10 +169,21 @@
 
     var ym = state.month || d.ledger.latestMonth;
     var m = monthData(ym) || { income: 0, expense: 0, saving: 0, invest: 0, debt: 0 };
-    var save = m.saving + m.invest;
-    var left = m.income - m.expense - save - m.debt;
-    var base = Math.max(m.income, m.expense + save + m.debt, 1);
-    var pe = m.expense / base, ps = save / base, pl = Math.max(left, 0) / base;
+    // 연 단위 합계 (선택 월이 속한 해, 1월~기록이 있는 마지막 달)
+    var yrKey = ym.slice(0, 4), lastM = Number(ym.slice(5, 7));
+    var Y = { income: 0, expense: 0, saving: 0, invest: 0, debt: 0, n: 0 }, PY = { expense: 0, income: 0, n: 0 };
+    monthsOfYear(yrKey).forEach(function (k, i) {
+      var x = monthData(k); if (x && i < lastM) { Y.income += x.income; Y.expense += x.expense; Y.saving += x.saving; Y.invest += x.invest; Y.debt += x.debt; Y.n++; }
+    });
+    monthsOfYear(String(Number(yrKey) - 1)).forEach(function (k, i) {
+      var x = monthData(k); if (x && i < lastM) { PY.income += x.income; PY.expense += x.expense; PY.n++; }
+    });
+    var save = Y.saving + Y.invest;
+    var left = Y.income - Y.expense - save - Y.debt;
+    var base = Math.max(Y.income, Y.expense + save + Y.debt, 1);
+    var pe = Y.expense / base, ps = save / base, pl = Math.max(left, 0) / base;
+    var yLabel = yrKey + '년' + (lastM < 12 ? ' (1~' + lastM + '월)' : '');
+    var yoy = PY.n ? Y.expense - PY.expense : null;
 
     // 눈에 띄는 것
     var ins = [];
@@ -203,13 +214,15 @@
       lineChart(nwSeries, nwLabels, { h: 70, aria: '올해 월말 순자산 추이', axis: function () { return ''; } }) +
       '<a href="#wealth" class="muted" style="text-decoration:none">총자산 ' + man(kpi['총자산'] ? kpi['총자산'].value : 0) + ' · 부채 ' + man(kpi['부채'] ? kpi['부채'].value : 0) + ' ›</a></section>' +
 
-      '<section class="card"><div class="row"><h2>' + esc(ymLabel(ym)) + ' 수입·지출</h2><a href="#flow" class="muted" style="text-decoration:none">자세히 ›</a></div>' +
+      '<section class="card"><div class="row"><h2>' + esc(yLabel) + ' 수입·지출</h2><a href="#flow" class="muted" style="text-decoration:none">자세히 ›</a></div>' +
       '<div class="grid2">' +
-      stat('수입', man(m.income), 'inc') + stat('지출', man(m.expense), 'exp') + stat('저축·투자', man(save), '') + stat('남은 돈', man(left), left < 0 ? 'exp' : '') +
+      stat('수입', man(Y.income), 'inc') + stat('지출', man(Y.expense), 'exp') + stat('저축·투자', man(save), '') + stat('남은 돈', man(left), left < 0 ? 'exp' : '') +
       '</div><div class="bar" aria-hidden="true"><span style="width:' + pct(pe, 1) + ';background:#EA7A2C"></span><span style="width:' + pct(ps, 1) + ';background:#6B7280"></span></div>' +
-      '<div class="legend"><span><i class="sw" style="background:#EA7A2C"></i>지출 ' + pct(pe) + '</span><span><i class="sw" style="background:#6B7280"></i>저축·투자 ' + pct(ps) + '</span><span><i class="sw" style="background:#EEF0F3;border:1px solid #D1D5DB"></i>남은 돈 ' + pct(pl) + '</span></div></section>' +
+      '<div class="legend"><span><i class="sw" style="background:#EA7A2C"></i>지출 ' + pct(pe) + '</span><span><i class="sw" style="background:#6B7280"></i>저축·투자 ' + pct(ps) + '</span><span><i class="sw" style="background:#EEF0F3;border:1px solid #D1D5DB"></i>남은 돈 ' + pct(pl) + '</span></div>' +
+      '<div class="row muted divider" style="flex-wrap:wrap"><span>월평균 수입 ' + man(Y.n ? Y.income / Y.n : 0) + ' · 지출 ' + man(Y.n ? Y.expense / Y.n : 0) + '</span>' +
+      (yoy != null ? '<span class="' + (yoy > 0 ? 'down' : 'up') + '">지출 작년 같은 기간보다 ' + manSigned(yoy) + '</span>' : '') + '</div></section>' +
 
-      (ins.length ? '<section class="card"><h2>눈에 띄는 것</h2>' + ins.map(function (x) { return '<div class="insight"><span class="dot" style="background:' + x[0] + '"></span><span>' + x[1] + '</span></div>'; }).join('') + '</section>' : '');
+      (ins.length ? '<section class="card"><h2>' + Number(ym.slice(5)) + '월에 눈에 띄는 것</h2>' + ins.map(function (x) { return '<div class="insight"><span class="dot" style="background:' + x[0] + '"></span><span>' + x[1] + '</span></div>'; }).join('') + '</section>' : '');
   }
   function stat(label, v, cls, small) { return '<div class="stat"><div class="label">' + esc(label) + '</div><div class="v ' + (small ? 'sm ' : '') + cls + '">' + v + '</div></div>'; }
 
