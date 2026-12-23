@@ -25,10 +25,10 @@ function doGet(e) {
   }
   try {
     var cache = CacheService.getScriptCache();
-    var hit = cache.get('dash_v3');
+    var hit = cache.get('dash_v4');
     if (hit && !(e.parameter && e.parameter.fresh)) return ContentService.createTextOutput(hit).setMimeType(ContentService.MimeType.JSON);
     var out = JSON.stringify(dashBuild_());
-    if (out.length < 90000) cache.put('dash_v3', out, 300); // 5분 캐시
+    if (out.length < 90000) cache.put('dash_v4', out, 300); // 5분 캐시
     return ContentService.createTextOutput(out).setMimeType(ContentService.MimeType.JSON);
   } catch (err) {
     return dashJson_({ ok: false, error: String(err && err.message || err) });
@@ -166,7 +166,7 @@ function dashLedger_(ss, tz, accountGroup) {
   function col(name) { var i = H.indexOf(name); if (i < 0) throw new Error('가계부 기록 열 없음: ' + name); return i; }
   var C = {
     date: col('날짜'), type: col('구분'), cat: col('대분류'), sub: col('소분류'), desc: col('내용'),
-    amt: col('금액'), pay: col('결제수단'), link: col('연결(부채·회비)'), who: col('정산 대상'), out: col('실제 출금 계좌')
+    amt: col('금액'), pay: col('결제수단'), link: col('연결(부채·회비)'), who: col('정산 대상'), out: col('실제 출금 계좌'), dues: col('회비 증감')
   };
   var last = sh.getLastRow();
   var n = last - (hr + 1);
@@ -186,10 +186,11 @@ function dashLedger_(ss, tz, accountGroup) {
     var type = String(row[C.type]).trim();
     var amt = dashNum_(row[C.amt]);
     if (!amt) continue;
-    var m = months[ym] || (months[ym] = { income: 0, expense: 0, saving: 0, invest: 0, debt: 0, fromSavings: 0, fromSavingsItems: [], incomeByCat: {}, expenseByCat: {}, incomeByWho: {}, expenseByWho: {}, expenseByWhoCat: {}, incomeByWhoCat: {}, count: 0 });
+    var m = months[ym] || (months[ym] = { income: 0, expense: 0, saving: 0, invest: 0, debt: 0, fromSavings: 0, fromSavingsItems: [], duesAdj: 0, incomeByCat: {}, expenseByCat: {}, incomeByWho: {}, expenseByWho: {}, expenseByWhoCat: {}, incomeByWhoCat: {}, count: 0 });
     var who = String(row[C.who]).trim() || '공동';
     var cat = String(row[C.cat]).trim() || '기타';
     m.count++;
+    m.duesAdj -= dashNum_(row[C.dues]); // 연간 보고서 '회비 통장' 줄과 같은 계산 (−회비 증감)
     if (type === '수입') {
       m.income += amt;
       m.incomeByCat[cat] = (m.incomeByCat[cat] || 0) + amt;

@@ -171,15 +171,15 @@
     var m = monthData(ym) || { income: 0, expense: 0, saving: 0, invest: 0, debt: 0 };
     // 연 단위 합계 (선택 월이 속한 해, 1월~기록이 있는 마지막 달)
     var yrKey = ym.slice(0, 4), lastM = Number(ym.slice(5, 7));
-    var Y = { income: 0, expense: 0, saving: 0, invest: 0, debt: 0, fromSavings: 0, n: 0 }, PY = { expense: 0, income: 0, n: 0 };
+    var Y = { income: 0, expense: 0, saving: 0, invest: 0, debt: 0, fromSavings: 0, duesAdj: 0, n: 0 }, PY = { expense: 0, income: 0, n: 0 };
     monthsOfYear(yrKey).forEach(function (k, i) {
-      var x = monthData(k); if (x && i < lastM) { Y.income += x.income; Y.expense += x.expense; Y.saving += x.saving; Y.invest += x.invest; Y.debt += x.debt; Y.fromSavings += x.fromSavings || 0; Y.n++; }
+      var x = monthData(k); if (x && i < lastM) { Y.income += x.income; Y.expense += x.expense; Y.saving += x.saving; Y.invest += x.invest; Y.debt += x.debt; Y.fromSavings += x.fromSavings || 0; Y.duesAdj += x.duesAdj || 0; Y.n++; }
     });
     monthsOfYear(String(Number(yrKey) - 1)).forEach(function (k, i) {
       var x = monthData(k); if (x && i < lastM) { PY.income += x.income; PY.expense += x.expense; PY.n++; }
     });
     var save = Y.saving + Y.invest - Y.fromSavings; // 꺼내 쓴 돈을 뺀 순저축
-    var left = Y.income - Y.expense - save - Y.debt;
+    var left = Y.income - Y.expense - save - Y.debt + Y.duesAdj; // 시트 연간 보고서 잉여금과 같은 계산
     var base = Math.max(Y.income, Y.expense + save + Y.debt, 1);
     var pe = Y.expense / base, ps = save / base, pl = Math.max(left, 0) / base;
     var yLabel = yrKey + '년' + (lastM < 12 ? ' (1~' + lastM + '월)' : '');
