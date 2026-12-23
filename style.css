@@ -79,3 +79,8 @@ select.chip{appearance:none;-webkit-appearance:none;padding-right:28px;backgroun
 .lc .tip span{color:#15803D;font-size:11px}
 .chip.sm{height:30px;padding:0 10px;font-size:12px}
 .chip.tog[aria-pressed="true"]{background:#ECFDF3;border-color:#16A34A;color:#14532D}
+@keyframes slideL{from{opacity:.3;transform:translateX(36px)}to{opacity:1;transform:none}}
+@keyframes slideR{from{opacity:.3;transform:translateX(-36px)}to{opacity:1;transform:none}}
+.slide-l{animation:slideL .22s ease-out}
+.slide-r{animation:slideR .22s ease-out}
+@media (prefers-reduced-motion:reduce){.slide-l,.slide-r{animation:none}}

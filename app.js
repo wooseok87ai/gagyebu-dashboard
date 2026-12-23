@@ -529,7 +529,32 @@
       state.month = inY.indexOf(same) >= 0 ? same : inY[0]; render();
     }
   });
-  window.addEventListener('hashchange', function () { render(); window.scrollTo(0, 0); });
+  var swipeDir = 0;
+  window.addEventListener('hashchange', function () {
+    render(); window.scrollTo(0, 0);
+    if (swipeDir) {
+      app.classList.remove('slide-l', 'slide-r'); void app.offsetWidth;
+      app.classList.add(swipeDir > 0 ? 'slide-l' : 'slide-r'); swipeDir = 0;
+    }
+  });
+  // 옆으로 밀어서 탭 이동 (맨 끝에서는 반대쪽 끝으로)
+  var TAB_ORDER = ['home', 'flow', 'wealth', 'split'], sw0 = null;
+  app.addEventListener('touchstart', function (e) {
+    if (e.touches.length !== 1 || !state.conf || setupOpen) { sw0 = null; return; }
+    var t = e.target;
+    if (t.closest('.lc, select, input, textarea, .chips, .seg')) { sw0 = null; return; } // 그래프 짚기·버튼 줄은 제외
+    sw0 = { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now() };
+  }, { passive: true });
+  app.addEventListener('touchend', function (e) {
+    if (!sw0) return;
+    var c = e.changedTouches[0], dx = c.clientX - sw0.x, dy = c.clientY - sw0.y, dt = Date.now() - sw0.t;
+    sw0 = null;
+    if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5 || dt > 700) return;
+    var i = TAB_ORDER.indexOf(route), n = TAB_ORDER.length;
+    var next = dx < 0 ? (i + 1) % n : (i - 1 + n) % n;
+    swipeDir = dx < 0 ? 1 : -1;
+    location.hash = '#' + TAB_ORDER[next];
+  }, { passive: true });
   document.addEventListener('visibilitychange', function () {
     if (document.visibilityState === 'visible' && state.data && Date.now() - Date.parse(state.data.generatedAt + '+09:00') > 10 * 60 * 1000) refresh(false);
   });
