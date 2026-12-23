@@ -14,7 +14,8 @@
     error: '',
     month: '',        // 'yyyy-MM' 선택 월
     who: '함께',       // 함께 | 사람 이름
-    wealthView: 'month'
+    wealthView: 'month',
+    openOther: {}
   };
 
   /* ---------- 저장 ---------- */
@@ -96,8 +97,9 @@
   function sortedCats(obj, maxN) {
     var arr = Object.keys(obj).map(function (k) { return { name: k, v: obj[k] }; }).filter(function (x) { return x.v > 0; }).sort(function (a, b) { return b.v - a.v; });
     if (maxN && arr.length > maxN) {
-      var rest = arr.slice(maxN - 1).reduce(function (s, x) { return s + x.v; }, 0);
-      arr = arr.slice(0, maxN - 1).concat([{ name: '그 밖', v: rest }]);
+      var restItems = arr.slice(maxN - 1);
+      var rest = restItems.reduce(function (s, x) { return s + x.v; }, 0);
+      arr = arr.slice(0, maxN - 1).concat([{ name: '그 밖', v: rest, rest: restItems }]);
     }
     return arr;
   }
@@ -201,8 +203,13 @@
     var cmax = yCats.length ? yCats[0].v : 1;
     var catCard = yct ? '<section class="card"><div class="row"><h2>카테고리별 지출</h2><span class="muted">' + esc(yLabel) + '</span></div>' +
       yCats.map(function (c) {
-        return '<div class="catrow" style="grid-template-columns:76px 1fr 40px 56px"><span>' + esc(c.name) + '</span>' +
-          '<span class="track" aria-hidden="true"><i style="width:' + pct(c.v / cmax, 1) + '"></i></span><span class="pct">' + pct(c.v / yct) + '</span><span class="amt">' + man(c.v) + '</span></div>';
+        var row = function (x, sub) {
+          return '<div class="catrow' + (sub ? ' sub' : '') + '" style="grid-template-columns:76px 1fr 40px 56px"><span>' + esc(x.name) + '</span>' +
+            '<span class="track" aria-hidden="true"><i style="width:' + pct(x.v / cmax, 1) + '"></i></span><span class="pct">' + pct(x.v / yct) + '</span><span class="amt">' + man(x.v) + '</span></div>';
+        };
+        if (!c.rest) return row(c);
+        return otherToggle('home', row({ name: c.name + ' ' + (state.openOther.home ? '▴' : '▾'), v: c.v })) +
+          (state.openOther.home ? c.rest.map(function (x) { return row(x, true); }).join('') : '');
       }).join('') +
       '<div class="row muted divider"><span>월평균 지출 ' + man(Y.n ? yct / Y.n : 0) + '</span><a href="#flow" class="muted" style="text-decoration:none">월별로 보기 ›</a></div></section>' : '';
 
@@ -247,6 +254,10 @@
       (ins.length ? '<section class="card"><h2>' + Number(ym.slice(5)) + '월에 눈에 띄는 것</h2>' + ins.map(function (x) { return '<div class="insight"><span class="dot" style="background:' + x[0] + '"></span><span>' + x[1] + '</span></div>'; }).join('') + '</section>' : '') +
       catCard;
   }
+  // '그 밖' 줄: 누르면 안에 든 대분류를 펼치고 접음
+  function otherToggle(key, html) {
+    return '<button class="other-tog" data-act="other" data-k="' + key + '" aria-expanded="' + !!state.openOther[key] + '">' + html + '</button>';
+  }
   function stat(label, v, cls, small) { return '<div class="stat"><div class="label">' + esc(label) + '</div><div class="v ' + (small ? 'sm ' : '') + cls + '">' + v + '</div></div>'; }
 
   /* ---------- 수입·소비 ---------- */
@@ -283,7 +294,13 @@
     var et = expCats.reduce(function (s, x) { return s + x.v; }, 0) || 1;
     var stack = expCats.map(function (c, i) { return '<span style="width:' + pct(c.v / et, 2) + ';background:' + ORANGES[Math.min(i, ORANGES.length - 1)] + '"></span>'; }).join('');
     var rows = expCats.map(function (c, i) {
-      return '<div class="catrow"><span class="sq" style="background:' + ORANGES[Math.min(i, ORANGES.length - 1)] + '"></span><span>' + esc(c.name) + '</span><span class="pct">' + pct(c.v / et) + '</span><span class="amt">' + won(c.v) + '</span></div>';
+      var col = ORANGES[Math.min(i, ORANGES.length - 1)];
+      var row = function (x, sub) {
+        return '<div class="catrow' + (sub ? ' sub' : '') + '"><span class="sq" style="background:' + (sub ? 'transparent' : col) + '"></span><span>' + esc(x.name) + '</span><span class="pct">' + pct(x.v / et) + '</span><span class="amt">' + won(x.v) + '</span></div>';
+      };
+      if (!c.rest) return row(c);
+      return otherToggle('flow', row({ name: c.name + ' ' + (state.openOther.flow ? '▴' : '▾'), v: c.v })) +
+        (state.openOther.flow ? c.rest.map(function (x) { return row(x, true); }).join('') : '');
     }).join('');
     var pm = monthData(prevYm(ym));
 
@@ -492,6 +509,7 @@
     if (act === 'refresh') refresh(true);
     else if (act === 'settings') { setupOpen = true; render(); }
     else if (act === 'cancel') { setupOpen = false; render(); }
+    else if (act === 'other') { var ok = t.getAttribute('data-k'); state.openOther[ok] = !state.openOther[ok]; render(); }
     else if (act === 'wpreset') { setWsel(t.getAttribute('data-keys').split('|')); }
     else if (act === 'wtoggle') {
       var k = t.getAttribute('data-k'), cur = (state.wsel || []).slice(), ix = cur.indexOf(k);
