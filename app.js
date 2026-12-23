@@ -179,9 +179,8 @@
       var x = monthData(k); if (x && i < lastM) { PY.income += x.income; PY.expense += x.expense; PY.n++; }
     });
     var save = Y.saving + Y.invest - Y.fromSavings; // 꺼내 쓴 돈을 뺀 순저축
-    var left = Y.income - Y.expense - save - Y.debt + Y.duesAdj; // 시트 연간 보고서 잉여금과 같은 계산
     var base = Math.max(Y.income, Y.expense + save + Y.debt, 1);
-    var pe = Y.expense / base, ps = save / base, pl = Math.max(left, 0) / base;
+    var pe = Y.expense / base, ps = save / base;
     var yLabel = yrKey + '년' + (lastM < 12 ? ' (1~' + lastM + '월)' : '');
     var yoy = PY.n ? Y.expense - PY.expense : null;
 
@@ -216,9 +215,9 @@
 
       '<section class="card"><div class="row"><h2>' + esc(yLabel) + ' 수입·지출</h2><a href="#flow" class="muted" style="text-decoration:none">자세히 ›</a></div>' +
       '<div class="grid2">' +
-      stat('수입', man(Y.income), 'inc') + stat('지출', man(Y.expense), 'exp') + stat(Y.fromSavings ? '저축·투자 (순)' : '저축·투자', man(save), '') + stat('남은 돈', man(left), left < 0 ? 'exp' : '') +
+      stat('수입', man(Y.income), 'inc') + stat('지출', man(Y.expense), 'exp') + stat(Y.fromSavings ? '저축·투자 (순)' : '저축·투자', man(save), '') + stat('저축률', Y.income ? pct(save / Y.income) : '-', '') +
       '</div><div class="bar" aria-hidden="true"><span style="width:' + pct(pe, 1) + ';background:#EA7A2C"></span><span style="width:' + pct(ps, 1) + ';background:#6B7280"></span></div>' +
-      '<div class="legend"><span><i class="sw" style="background:#EA7A2C"></i>지출 ' + pct(pe) + '</span><span><i class="sw" style="background:#6B7280"></i>저축·투자 ' + pct(ps) + '</span><span><i class="sw" style="background:#EEF0F3;border:1px solid #D1D5DB"></i>남은 돈 ' + pct(pl) + '</span></div>' +
+      '<div class="legend"><span><i class="sw" style="background:#EA7A2C"></i>지출 ' + pct(pe) + '</span><span><i class="sw" style="background:#6B7280"></i>저축·투자 ' + pct(ps) + '</span><span class="muted">수입 대비</span></div>' +
       (Y.fromSavings ? '<div class="note">저축·투자 ' + man(Y.saving + Y.invest) + '에서, 모아 둔 계좌에서 바로 꺼내 쓴 지출 ' + man(Y.fromSavings) + '을 뺐어요.</div>' : '') +
       '<div class="row muted divider" style="flex-wrap:wrap"><span>월평균 수입 ' + man(Y.n ? Y.income / Y.n : 0) + ' · 지출 ' + man(Y.n ? Y.expense / Y.n : 0) + '</span>' +
       (yoy != null ? '<span class="' + (yoy > 0 ? 'down' : 'up') + '">지출 작년 같은 기간보다 ' + manSigned(yoy) + '</span>' : '') + '</div></section>' +
