@@ -616,7 +616,7 @@
     history.replaceState(null, '', location.pathname + '#home');
   })();
 
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(function () {});
   render();
   if (state.conf) refresh(false);
 })();
