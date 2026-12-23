@@ -1,6 +1,6 @@
 /* 화면 파일만 저장해 오프라인에서도 열리게 해요. 가계부 숫자는 앱이 휴대폰 저장공간에 따로 보관해요. */
-var CACHE = 'dash-shell-v15';
-var SHELL = ['./', './index.html', './style.css', './app.js', './manifest.webmanifest', './icons/icon-192.png?v=2', './icons/icon-180.png?v=2'];
+var CACHE = 'dash-shell-v16';
+var SHELL = ['./', './index.html', './style.css', './app.js', './manifest.webmanifest', './icons/icon-192.png?v=3', './icons/icon-180.png?v=3'];
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(SHELL); }).then(function () { return self.skipWaiting(); }));
 });
