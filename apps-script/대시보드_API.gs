@@ -25,10 +25,10 @@ function doGet(e) {
   }
   try {
     var cache = CacheService.getScriptCache();
-    var hit = cache.get('dash_v5');
+    var hit = cache.get('dash_v6');
     if (hit && !(e.parameter && e.parameter.fresh)) return ContentService.createTextOutput(hit).setMimeType(ContentService.MimeType.JSON);
     var out = JSON.stringify(dashBuild_());
-    if (out.length < 90000) cache.put('dash_v5', out, 300); // 5분 캐시
+    if (out.length < 90000) cache.put('dash_v6', out, 300); // 5분 캐시
     return ContentService.createTextOutput(out).setMimeType(ContentService.MimeType.JSON);
   } catch (err) {
     return dashJson_({ ok: false, error: String(err && err.message || err) });
@@ -311,7 +311,8 @@ function dashYearlyGroups_(ss, tz, assets) {
     var head = lg.getRange(1, 1, 6, 22).getValues();
     var hr = dashFindRow_(head, '날짜');
     var H = head[hr].map(function (x) { return String(x).replace(/\n/g, '').trim(); });
-    var cD = H.indexOf('날짜'), cG = H.indexOf('금액'), cJ = H.indexOf('입금'), cP = H.indexOf('실제 출금 계좌');
+    var cD = H.indexOf('날짜'), cG = H.indexOf('금액'), cJ = H.indexOf('입금 계좌'), cP = H.indexOf('실제 출금 계좌');
+    if (cD < 0 || cG < 0 || cJ < 0 || cP < 0) throw new Error('가계부 기록 열(날짜·금액·입금 계좌·실제 출금 계좌)을 찾지 못했어요');
     var n = lg.getLastRow() - hr - 1;
     var rows = n > 0 ? lg.getRange(hr + 2, 1, n, 22).getValues() : [];
     var flows = rows.map(function (x) { return { d: dashStr_(x[cD], tz), g: dashNum_(x[cG]), inn: String(x[cJ]).trim(), out: String(x[cP]).trim() }; })

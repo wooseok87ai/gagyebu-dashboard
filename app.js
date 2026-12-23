@@ -317,7 +317,13 @@
       if (!WY.all && yi >= 0 && sy[yi] != null) net = sy[yi];
       if (yi > 0 && sy[yi - 1] != null) sub = '전년 대비 ' + manSigned(sy[yi] - sy[yi - 1]) + (sy[yi - 1] ? ' (' + pct((sy[yi] - sy[yi - 1]) / Math.abs(sy[yi - 1]), 1) + ')' : '');
       netLabel = WY.title;
-      chipsHtml = WY.chips || (A.yearly.some(function (y) { return y.groups; }) ? '' : '<div class="note">연도별 자산별 보기는 대시보드 스크립트를 새 버전으로 바꾸면 나와요.</div>');
+      var why = '';
+      if (!WY.chips) {
+        if (A.yearlyGroupsError) why = '연도별 자산별 계산 중 오류: ' + A.yearlyGroupsError;
+        else if (!A.yearly.some(function (y) { return y.groups; })) why = '연도별 자산별 보기는 대시보드 스크립트를 새 버전으로 바꾸면 나와요.';
+        else why = '연도별 자산별 합이 시트 총자산과 맞지 않아 전체만 보여요 (' + A.yearly.map(function (y) { var t = 0; for (var k in y.groups || {}) t += y.groups[k]; return y.year + ' 차이 ' + won(t - y.total); }).join(', ') + ')';
+      }
+      chipsHtml = WY.chips || (why ? '<div class="note">' + esc(why) + '</div>' : '');
     } else {
       var W = wealthSel(A.monthly && A.monthly.series);
       var s = W.series;
