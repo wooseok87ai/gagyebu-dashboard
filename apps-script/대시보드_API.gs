@@ -25,10 +25,10 @@ function doGet(e) {
   }
   try {
     var cache = CacheService.getScriptCache();
-    var hit = cache.get('dash_v4');
+    var hit = cache.get('dash_v5');
     if (hit && !(e.parameter && e.parameter.fresh)) return ContentService.createTextOutput(hit).setMimeType(ContentService.MimeType.JSON);
     var out = JSON.stringify(dashBuild_());
-    if (out.length < 90000) cache.put('dash_v4', out, 300); // 5분 캐시
+    if (out.length < 90000) cache.put('dash_v5', out, 300); // 5분 캐시
     return ContentService.createTextOutput(out).setMimeType(ContentService.MimeType.JSON);
   } catch (err) {
     return dashJson_({ ok: false, error: String(err && err.message || err) });
@@ -66,7 +66,7 @@ function dashBuild_() {
     baseDate: settings.baseDate,
     users: settings.users,
     ledger: dashLedger_(ss, tz, settings.accountGroup),
-    assets: dashAssets_(ss),
+    assets: dashYearlyGroups_(ss, tz, dashAssets_(ss)),
     invest: dashInvest_(ss),
     savings: dashSavings_(ss),
     debts: dashDebts_(ss),
@@ -275,6 +275,62 @@ function dashAssets_(ss) {
     });
   }
   return out;
+}
+
+/* ---------- 연도별 자산 구분별 금액 ----------
+   자산 대시보드 '연도별 자산 증가' 표의 총자산과 같은 계산을 계좌마다 한 뒤 자산 구분(설정 D열)별로 합친다.
+   계좌 잔액 = 기준일 이전 마지막 평가액(없으면 시작 잔액) + 그 뒤 입금 − 그 뒤 출금 */
+function dashYearlyGroups_(ss, tz, assets) {
+  try {
+    if (!assets || !assets.yearly || !assets.yearly.length) return assets;
+    var st = dashSheet_(ss, DASH_SHEETS.settings);
+    var sv = st.getRange(1, 1, Math.min(st.getLastRow(), 300), 8).getValues();
+    var sy = dashNum_(sv[dashFindRow_(sv, '시작 연도')][2]);
+    var ah = dashFindRow_(sv, '계좌/자산명');
+    if (!sy || ah < 0) return assets;
+    var accts = [];
+    for (var r = ah + 1; r < sv.length; r++) {
+      var an = String(sv[r][1]).trim();
+      if (!an) break;
+      accts.push({ name: an, group: String(sv[r][3]).trim() || '기타', start: dashNum_(sv[r][6]) });
+    }
+    var d0 = (sy - 1) + '-12-31';
+    // 평가액 기록 (투자금 관리 '평가액 기록' 아래 '기준일 · 계좌/자산 · 평가액')
+    var iv = dashSheet_(ss, DASH_SHEETS.invest);
+    var vals = {};
+    var vr = iv.getRange(1, 20, Math.min(iv.getLastRow(), 2100), 3).getValues();
+    var vh = -1;
+    for (var i = 0; i < vr.length; i++) if (String(vr[i][0]).trim() === '기준일') { vh = i; break; }
+    if (vh >= 0) for (var j = vh + 1; j < vr.length; j++) {
+      var vd = dashStr_(vr[j][0], tz), va = String(vr[j][1]).trim();
+      if (!vd || !va) continue;
+      (vals[va] = vals[va] || []).push({ d: vd, v: dashNum_(vr[j][2]) });
+    }
+    // 가계부 기록: 날짜 · 금액 · 입금 · 실제 출금 계좌
+    var lg = dashSheet_(ss, DASH_SHEETS.ledger);
+    var head = lg.getRange(1, 1, 6, 22).getValues();
+    var hr = dashFindRow_(head, '날짜');
+    var H = head[hr].map(function (x) { return String(x).replace(/\n/g, '').trim(); });
+    var cD = H.indexOf('날짜'), cG = H.indexOf('금액'), cJ = H.indexOf('입금'), cP = H.indexOf('실제 출금 계좌');
+    var n = lg.getLastRow() - hr - 1;
+    var rows = n > 0 ? lg.getRange(hr + 2, 1, n, 22).getValues() : [];
+    var flows = rows.map(function (x) { return { d: dashStr_(x[cD], tz), g: dashNum_(x[cG]), inn: String(x[cJ]).trim(), out: String(x[cP]).trim() }; })
+      .filter(function (x) { return x.d && x.g; });
+    assets.yearly.forEach(function (y) {
+      var d = y.date, groups = {};
+      accts.forEach(function (a) {
+        var from = d0, bal = a.start, best = '';
+        (vals[a.name] || []).forEach(function (q) { if (q.d <= d && q.d > best) best = q.d; });
+        if (best) { from = best; bal = 0; vals[a.name].forEach(function (q) { if (q.d === best) bal += q.v; }); }
+        flows.forEach(function (f) {
+          if (f.d > from && f.d <= d) { if (f.inn === a.name) bal += f.g; if (f.out === a.name) bal -= f.g; }
+        });
+        groups[a.group] = (groups[a.group] || 0) + bal;
+      });
+      y.groups = groups;
+    });
+  } catch (err) { assets.yearlyGroupsError = String(err && err.message || err); }
+  return assets;
 }
 
 /* ---------- 투자금 관리 ---------- */

@@ -307,13 +307,19 @@
   function viewWealth() {
     var d = state.data, A = d.assets, kpi = A.kpi || {};
     var net = kpi['순자산'] ? kpi['순자산'].value : 0;
-    var chart, sub = '', netLabel = '순자산', chipsHtml = state.wealthView === 'year' && A.yearly && A.yearly.length ? '<div class="note">자산별로 골라 보기는 월별에서 할 수 있어요.</div>' : '';
+    var chart, sub = '', netLabel = '순자산', chipsHtml = '';
     if (state.wealthView === 'year' && A.yearly && A.yearly.length) {
-      chart = lineChart(A.yearly.map(function (y) { return y.net; }), A.yearly.map(function (y) { return y.year.replace('년', ''); }), { aria: '연도별 순자산 추이' });
-      var ly = A.yearly[A.yearly.length - 1], py = A.yearly[A.yearly.length - 2];
-      if (py) sub = '전년보다 ' + manSigned(ly.net - py.net) + ' (' + pct((ly.net - py.net) / py.net, 1) + ')';
+      var ys = yearlySeries(A), ylab = A.yearly.map(function (y) { return y.year.replace('년', ''); });
+      var WY = ys ? wealthSel(ys) : { all: true, series: A.yearly.map(function (y) { return y.net; }), title: '순자산', chips: '' };
+      var sy = WY.series;
+      chart = lineChart(sy, ylab, { aria: '연도별 ' + WY.title + ' 추이' });
+      var yi = sy.length - 1;
+      if (!WY.all && yi >= 0 && sy[yi] != null) net = sy[yi];
+      if (yi > 0 && sy[yi - 1] != null) sub = '전년 대비 ' + manSigned(sy[yi] - sy[yi - 1]) + (sy[yi - 1] ? ' (' + pct((sy[yi] - sy[yi - 1]) / Math.abs(sy[yi - 1]), 1) + ')' : '');
+      netLabel = WY.title;
+      chipsHtml = WY.chips || (A.yearly.some(function (y) { return y.groups; }) ? '' : '<div class="note">연도별 자산별 보기는 대시보드 스크립트를 새 버전으로 바꾸면 나와요.</div>');
     } else {
-      var W = wealthSel(A);
+      var W = wealthSel(A.monthly && A.monthly.series);
       var s = W.series;
       if (W.all) {
         chart = lineChart(s, A.monthly ? A.monthly.labels : [], { aria: d.year + '년 월말 순자산 추이' });
@@ -353,8 +359,22 @@
   // 자산 탭: 자산 구분별로 켜고 끄는 칩 (시트 '월별 자산 성장'의 구분 줄을 그대로 씀)
   var LS_WSEL = 'dash.wsel.v1';
   var WSKIP = ['총자산', '부채', '순자산', '순자산 전월 대비', '수입', '지출', '저축/투자 납입'];
-  function wealthSel(A) {
-    var ser = (A.monthly && A.monthly.series) || {};
+  // 연도별 표 + 스크립트가 계산한 연도별 자산 구분 금액 → 월별과 같은 모양의 series
+  function yearlySeries(A) {
+    var Ys = A.yearly || [];
+    if (!Ys.length || !Ys.every(function (y) { return y.groups; })) return null;
+    // 구분별 합이 시트 총자산과 맞을 때만 씀 (만 원 넘게 어긋나면 전체만 보여 줌)
+    if (!Ys.every(function (y) { var t = 0; for (var k in y.groups) t += y.groups[k]; return Math.abs(t - y.total) < 10000; })) return null;
+    var order = Object.keys((A.monthly && A.monthly.series) || {}).filter(function (k) { return WSKIP.indexOf(k) < 0; });
+    Ys.forEach(function (y) { Object.keys(y.groups).forEach(function (k) { if (order.indexOf(k) < 0) order.push(k); }); });
+    var ser = {};
+    order.forEach(function (k) { ser[k] = Ys.map(function (y) { return y.groups[k] || 0; }); });
+    ser['부채'] = Ys.map(function (y) { return y.debt; });
+    ser['순자산'] = Ys.map(function (y) { return y.net; });
+    return ser;
+  }
+  function wealthSel(ser) {
+    ser = ser || {};
     var cats = Object.keys(ser).filter(function (k) { return WSKIP.indexOf(k) < 0 && ser[k].some(function (v) { return v; }); });
     var hasDebt = !!(ser['부채'] && ser['부채'].some(function (v) { return v; }));
     var allKeys = cats.concat(hasDebt ? ['부채'] : []);
