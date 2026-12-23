@@ -291,7 +291,7 @@
       '<section class="card"><div class="row"><h2>월별 수입과 지출</h2><span class="muted">' + yr + '년' + (state.who !== '함께' ? ' · ' + esc(state.who) : '') + '</span></div>' +
       '<div class="legend" style="font-size:12px"><span><i class="sw" style="background:#2563EB"></i>수입</span><span><i class="sw" style="background:#EA7A2C"></i>지출</span></div>' +
       barPair(months, inc, exp, ym, yr + '년 월별 수입과 지출') +
-      '<div class="note" style="margin-top:-4px">막대를 누르면 그 달 내역이 아래에 나와요. 지금: ' + Number(ym.slice(5)) + '월</div>' +
+      '<div class="note" style="margin-top:-4px">막대를 누르면 그 달 내역이 아래에 나와요. <b style="color:#1F2328">선택 월: ' + Number(ym.slice(5)) + '월</b></div>' +
       '<div class="grid3 divider">' + stat(yr + '년 수입', man(yi), '', true) + stat(yr + '년 지출', man(ye), '', true) + stat(Number(ym.slice(5)) + '월 저축률', sr == null ? '-' : pct(sr), '', true) + '</div></section>' +
 
       '<section class="card"><div class="row"><h2>' + Number(ym.slice(5)) + '월 수입</h2><span class="inc" style="font-size:15px;font-weight:700">' + won(mi) + '</span></div>' +
