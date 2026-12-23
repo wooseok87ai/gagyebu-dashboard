@@ -1,0 +1,366 @@
+/**
+ * 부부 가계부 대시보드 API (읽기 전용)
+ * - 시트를 읽어서 대시보드 앱에 JSON으로 돌려줍니다. 시트에 아무것도 쓰지 않아요.
+ * - 접속 키: 프로젝트 설정 > 스크립트 속성 DASH_KEY 에 긴 임의 문자열을 넣어 두세요.
+ *   (setupDashKey 함수를 한 번 실행하면 자동으로 만들어 로그에 보여 줍니다.)
+ * - 배포: 배포 > 새 배포 > 웹 앱, 실행 사용자 "나", 액세스 "모든 사용자".
+ */
+
+var DASH_SHEETS = {
+  settings: '설정',
+  dashboard: '자산 대시보드',
+  ledger: '가계부 기록',
+  settle: '정산',
+  dues: '회비 관리',
+  invest: '투자금 관리',
+  debt: '부채 관리',
+  saving: '저축 관리'
+};
+
+function doGet(e) {
+  var key = (e && e.parameter && e.parameter.key) || '';
+  var expected = PropertiesService.getScriptProperties().getProperty('DASH_KEY');
+  if (!expected || key !== expected) {
+    return dashJson_({ ok: false, error: 'unauthorized' });
+  }
+  try {
+    var cache = CacheService.getScriptCache();
+    var hit = cache.get('dash_v1');
+    if (hit && !(e.parameter && e.parameter.fresh)) return ContentService.createTextOutput(hit).setMimeType(ContentService.MimeType.JSON);
+    var out = JSON.stringify(dashBuild_());
+    if (out.length < 90000) cache.put('dash_v1', out, 300); // 5분 캐시
+    return ContentService.createTextOutput(out).setMimeType(ContentService.MimeType.JSON);
+  } catch (err) {
+    return dashJson_({ ok: false, error: String(err && err.message || err) });
+  }
+}
+
+/** 접속 키를 한 번 만들어 스크립트 속성에 저장하고 로그에 보여 줍니다. */
+function setupDashKey() {
+  var props = PropertiesService.getScriptProperties();
+  var k = props.getProperty('DASH_KEY');
+  if (!k) {
+    k = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '').slice(0, 8);
+    props.setProperty('DASH_KEY', k);
+  }
+  Logger.log('접속 키: ' + k);
+}
+
+/** 편집기에서 실행해 결과를 확인하는 용도 */
+function testDashboard() {
+  Logger.log(JSON.stringify(dashBuild_()).slice(0, 4000));
+}
+
+function dashJson_(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+}
+
+function dashBuild_() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var tz = ss.getSpreadsheetTimeZone() || 'Asia/Seoul';
+  var settings = dashSettings_(ss);
+  return {
+    ok: true,
+    generatedAt: Utilities.formatDate(new Date(), tz, "yyyy-MM-dd'T'HH:mm:ss"),
+    year: settings.year,
+    baseDate: settings.baseDate,
+    users: settings.users,
+    ledger: dashLedger_(ss, tz),
+    assets: dashAssets_(ss),
+    invest: dashInvest_(ss),
+    savings: dashSavings_(ss),
+    debts: dashDebts_(ss),
+    dues: dashDues_(ss),
+    settle: dashSettle_(ss)
+  };
+}
+
+/* ---------- 공통 도우미 ---------- */
+
+function dashSheet_(ss, name) {
+  var sh = ss.getSheetByName(name);
+  if (!sh) throw new Error('탭을 찾을 수 없어요: ' + name);
+  return sh;
+}
+
+function dashNum_(v) {
+  if (typeof v === 'number') return v;
+  if (v === '' || v === null || v === undefined || v === '-') return 0;
+  var n = Number(String(v).replace(/[,원%\s]/g, ''));
+  return isNaN(n) ? 0 : n;
+}
+
+function dashStr_(v, tz) {
+  if (Object.prototype.toString.call(v) === '[object Date]') return Utilities.formatDate(v, tz || 'Asia/Seoul', 'yyyy-MM-dd');
+  return v === null || v === undefined ? '' : String(v).trim();
+}
+
+/** B열에서 label이 처음 나오는 행 번호(0부터, values 기준). 없으면 -1 */
+function dashFindRow_(values, label, col) {
+  col = col === undefined ? 1 : col;
+  for (var r = 0; r < values.length; r++) {
+    if (String(values[r][col]).trim() === label) return r;
+  }
+  return -1;
+}
+
+function dashFindRowStarts_(values, prefix, col) {
+  col = col === undefined ? 1 : col;
+  for (var r = 0; r < values.length; r++) {
+    if (String(values[r][col]).trim().indexOf(prefix) === 0) return r;
+  }
+  return -1;
+}
+
+/** header 행 아래로 B열이 빌 때까지(또는 stopLabel) 표를 읽어 객체 배열로 */
+function dashReadTable_(values, headerRow, colMap, stopLabel) {
+  var rows = [];
+  for (var r = headerRow + 1; r < values.length; r++) {
+    var name = String(values[r][1]).trim();
+    if (!name) break;
+    if (stopLabel && name === stopLabel) break;
+    var o = {};
+    for (var k in colMap) o[k] = values[r][colMap[k]];
+    rows.push(o);
+  }
+  return rows;
+}
+
+/* ---------- 설정 ---------- */
+
+function dashSettings_(ss) {
+  var sh = dashSheet_(ss, DASH_SHEETS.settings);
+  var v = sh.getRange(1, 1, 12, 8).getValues();
+  var tz = ss.getSpreadsheetTimeZone();
+  var year = dashNum_(v[dashFindRow_(v, '조회 연도')][2]);
+  var baseRow = dashFindRowStarts_(v, '기준일');
+  var users = [];
+  var uh = -1;
+  for (var r = 0; r < v.length; r++) if (String(v[r][4]).trim() === '이름') { uh = r; break; }
+  if (uh >= 0) for (var r2 = uh + 1; r2 < v.length; r2++) {
+    var n = String(v[r2][4]).trim();
+    if (!n) break;
+    users.push({ name: n, alias: String(v[r2][5]).trim(), memo: String(v[r2][6]).trim() });
+  }
+  return { year: year, baseDate: baseRow >= 0 ? dashStr_(v[baseRow][2], tz) : '', users: users };
+}
+
+/* ---------- 가계부 기록: 월별 집계 ---------- */
+
+function dashLedger_(ss, tz) {
+  var sh = dashSheet_(ss, DASH_SHEETS.ledger);
+  var head = sh.getRange(1, 1, 6, 22).getValues();
+  var hr = dashFindRow_(head, '날짜');
+  if (hr < 0) throw new Error('가계부 기록 머리글(날짜)을 찾지 못했어요');
+  var H = head[hr].map(function (x) { return String(x).replace(/\n/g, '').trim(); });
+  function col(name) { var i = H.indexOf(name); if (i < 0) throw new Error('가계부 기록 열 없음: ' + name); return i; }
+  var C = {
+    date: col('날짜'), type: col('구분'), cat: col('대분류'), sub: col('소분류'), desc: col('내용'),
+    amt: col('금액'), pay: col('결제수단'), link: col('연결(부채·회비)'), who: col('정산 대상')
+  };
+  var last = sh.getLastRow();
+  var n = last - (hr + 1);
+  if (n <= 0) return { months: {}, latestMonth: '' };
+  var data = sh.getRange(hr + 2, 1, n, H.length).getValues();
+
+  var months = {};   // 'yyyy-MM' -> 집계
+  var latest = '';
+  var recent = [];   // 최근 내역 (2차 화면용, 최근 40건)
+  for (var i = 0; i < data.length; i++) {
+    var row = data[i];
+    var d = row[C.date];
+    if (!d) continue;
+    var ds = dashStr_(d, tz);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(ds)) continue;
+    var ym = ds.slice(0, 7);
+    var type = String(row[C.type]).trim();
+    var amt = dashNum_(row[C.amt]);
+    if (!amt) continue;
+    var m = months[ym] || (months[ym] = { income: 0, expense: 0, saving: 0, invest: 0, debt: 0, incomeByCat: {}, expenseByCat: {}, incomeByWho: {}, expenseByWho: {}, expenseByWhoCat: {}, incomeByWhoCat: {}, count: 0 });
+    var who = String(row[C.who]).trim() || '공동';
+    var cat = String(row[C.cat]).trim() || '기타';
+    m.count++;
+    if (type === '수입') {
+      m.income += amt;
+      m.incomeByCat[cat] = (m.incomeByCat[cat] || 0) + amt;
+      m.incomeByWho[who] = (m.incomeByWho[who] || 0) + amt;
+      var iw = m.incomeByWhoCat[who] || (m.incomeByWhoCat[who] = {});
+      iw[cat] = (iw[cat] || 0) + amt;
+    } else if (type === '지출') {
+      m.expense += amt;
+      m.expenseByCat[cat] = (m.expenseByCat[cat] || 0) + amt;
+      m.expenseByWho[who] = (m.expenseByWho[who] || 0) + amt;
+      var ew = m.expenseByWhoCat[who] || (m.expenseByWhoCat[who] = {});
+      ew[cat] = (ew[cat] || 0) + amt;
+    } else if (type === '저축') {
+      m.saving += amt;
+    } else if (type === '투자') {
+      m.invest += amt;
+    } else if (type === '부채상환') {
+      m.debt += amt;
+    }
+    if (ym > latest && (type === '수입' || type === '지출')) latest = ym;
+    if (type === '수입' || type === '지출') {
+      recent.push({ date: ds, type: type, cat: cat, sub: String(row[C.sub]).trim(), desc: String(row[C.desc]).trim(), amount: amt, who: who });
+    }
+  }
+  recent.sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : 0; });
+  return { months: months, latestMonth: latest, recent: recent.slice(0, 40) };
+}
+
+/* ---------- 자산 대시보드 ---------- */
+
+function dashAssets_(ss) {
+  var sh = dashSheet_(ss, DASH_SHEETS.dashboard);
+  var last = Math.min(sh.getLastRow(), 200);
+  var v = sh.getRange(1, 1, last, 20).getValues();
+  var tz = ss.getSpreadsheetTimeZone();
+  var out = { kpi: {}, groups: [], monthly: null, yearly: [] };
+
+  // KPI: '순자산' 머리글 행 바로 아래가 값
+  var kr = dashFindRow_(v, '순자산');
+  if (kr >= 0) {
+    for (var c = 1; c < v[kr].length; c++) {
+      var label = String(v[kr][c]).trim();
+      if (label) out.kpi[label] = { value: v[kr + 1][c], note: dashStr_(v[kr + 2] ? v[kr + 2][c] : '', tz) };
+    }
+  }
+  // 자산 비율 현황
+  var gr = dashFindRow_(v, '자산 비율 현황');
+  if (gr >= 0) {
+    var rows = dashReadTable_(v, gr + 1, { name: 1, now: 2, ratio: 3, prev: 4, diff: 5, rate: 6 });
+    out.groups = rows.map(function (r) { return { name: String(r.name).trim(), now: dashNum_(r.now), prev: dashNum_(r.prev), diff: dashNum_(r.diff) }; });
+  }
+  // 월별 자산 성장
+  var mr = dashFindRow_(v, '월별 자산 성장');
+  if (mr >= 0) {
+    var dateRow = v[mr + 1], labelRow = v[mr + 2];
+    var cols = [];
+    for (var c2 = 2; c2 < labelRow.length; c2++) if (String(labelRow[c2]).trim()) cols.push(c2);
+    var series = {};
+    for (var r = mr + 3; r < v.length; r++) {
+      var nm = String(v[r][1]).trim();
+      if (!nm) break;
+      series[nm] = cols.map(function (cc) { var x = v[r][cc]; return x === '' ? null : dashNum_(x); });
+    }
+    out.monthly = {
+      labels: cols.map(function (cc) { return String(labelRow[cc]).trim(); }),
+      dates: cols.map(function (cc) { return dashStr_(dateRow[cc], tz); }),
+      series: series
+    };
+  }
+  // 연도별 자산 증가
+  var yr = dashFindRow_(v, '연도별 자산 증가');
+  if (yr >= 0) {
+    out.yearly = dashReadTable_(v, yr + 1, { year: 1, date: 2, total: 3, debt: 4, net: 5 }).map(function (r) {
+      return { year: String(r.year).trim(), date: dashStr_(r.date, tz), total: dashNum_(r.total), debt: dashNum_(r.debt), net: dashNum_(r.net) };
+    });
+  }
+  return out;
+}
+
+/* ---------- 투자금 관리 ---------- */
+
+function dashInvest_(ss) {
+  var sh = dashSheet_(ss, DASH_SHEETS.invest);
+  var v = sh.getRange(1, 1, Math.min(sh.getLastRow(), 60), 12).getValues();
+  var tz = ss.getSpreadsheetTimeZone();
+  var out = { kpi: {}, accounts: [] };
+  var kr = dashFindRow_(v, '투자 원금');
+  if (kr >= 0) {
+    out.kpi = { principal: dashNum_(v[kr + 1][1]), value: dashNum_(v[kr + 1][3]), gain: dashNum_(v[kr + 1][5]), rate: v[kr + 1][7], yearGain: dashNum_(v[kr + 1][9]), yearRate: v[kr + 1][11] };
+  }
+  var hr = dashFindRowStarts_(v, '투자 계좌');
+  if (hr >= 0) {
+    out.accounts = dashReadTable_(v, hr, { name: 1, group: 2, owner: 3, principal: 6, value: 7, gain: 8, rate: 9, asOf: 10 }, '합계').map(function (r) {
+      return { name: String(r.name).trim(), owner: String(r.owner).trim(), principal: dashNum_(r.principal), value: dashNum_(r.value), gain: dashNum_(r.gain), rate: typeof r.rate === 'number' ? r.rate : null, asOf: dashStr_(r.asOf, tz) };
+    });
+  }
+  return out;
+}
+
+/* ---------- 저축 관리 (예·적금) ---------- */
+
+function dashSavings_(ss) {
+  var sh = dashSheet_(ss, DASH_SHEETS.saving);
+  var v = sh.getRange(1, 1, Math.min(sh.getLastRow(), 60), 16).getValues();
+  var hr = dashFindRow_(v, '계좌명');
+  if (hr < 0) return [];
+  return dashReadTable_(v, hr, { name: 1, kind: 2, owner: 3, rate: 5, balance: 10, target: 12 }).map(function (r) {
+    return { name: String(r.name).trim(), kind: String(r.kind).trim(), owner: String(r.owner).trim(), balance: dashNum_(r.balance), target: dashNum_(r.target), rate: typeof r.rate === 'number' ? r.rate : null };
+  });
+}
+
+/* ---------- 부채 관리 ---------- */
+
+function dashDebts_(ss) {
+  var sh = dashSheet_(ss, DASH_SHEETS.debt);
+  var v = sh.getRange(1, 1, Math.min(sh.getLastRow(), 60), 20).getValues();
+  var out = { total: 0, items: [] };
+  var kr = dashFindRow_(v, '총 부채 잔액');
+  if (kr >= 0) out.total = dashNum_(v[kr + 1][1]);
+  var hr = dashFindRow_(v, '부채명');
+  if (hr >= 0) {
+    var H = v[hr].map(function (x) { return String(x).replace(/\n/g, ' ').trim(); });
+    var balCol = -1;
+    for (var c = 0; c < H.length; c++) if (H[c].indexOf('현재 잔액') === 0 || H[c] === '잔액') { balCol = c; break; }
+    out.items = dashReadTable_(v, hr, { name: 1, kind: 2, owner: 3, principal: 5, rate: 6 }).map(function (r, i) {
+      var row = v[hr + 1 + i];
+      return { name: String(r.name).trim(), kind: String(r.kind).trim(), owner: String(r.owner).trim(), principal: dashNum_(r.principal), balance: balCol >= 0 ? dashNum_(row[balCol]) : null };
+    });
+  }
+  return out;
+}
+
+/* ---------- 회비 관리 ---------- */
+
+function dashDues_(ss) {
+  var sh = dashSheet_(ss, DASH_SHEETS.dues);
+  var v = sh.getRange(1, 1, Math.min(sh.getLastRow(), 60), 16).getValues();
+  var tz = ss.getSpreadsheetTimeZone();
+  var out = { total: 0, items: [] };
+  var kr = dashFindRow_(v, '회비 잔액 합계');
+  if (kr >= 0) out.total = dashNum_(v[kr + 1][1]);
+  var hr = dashFindRow_(v, '회비명');
+  if (hr >= 0) {
+    out.items = dashReadTable_(v, hr, { name: 1, account: 2, monthly: 3, target: 4, balance: 8, yearIn: 10, yearOut: 11, lastUsed: 12 }, '합계').map(function (r) {
+      return { name: String(r.name).trim(), account: String(r.account).trim(), monthly: dashNum_(r.monthly), target: dashNum_(r.target), balance: dashNum_(r.balance), yearIn: dashNum_(r.yearIn), yearOut: dashNum_(r.yearOut), lastUsed: dashStr_(r.lastUsed, tz) };
+    });
+  }
+  return out;
+}
+
+/* ---------- 정산 ---------- */
+
+function dashSettle_(ss) {
+  var sh = dashSheet_(ss, DASH_SHEETS.settle);
+  var v = sh.getRange(1, 1, Math.min(sh.getLastRow(), 40), 16).getValues();
+  var tz = ss.getSpreadsheetTimeZone();
+  var out = { month: '', people: [], summary: '', monthly: null, target: '' };
+  var mr = dashFindRow_(v, '정산 월');
+  if (mr >= 0) {
+    out.month = dashStr_(v[mr][4] || v[mr][2], tz).slice(0, 7);
+    out.target = String(v[mr][8]).trim();
+  }
+  var hr = dashFindRow_(v, '사람');
+  if (hr >= 0) {
+    for (var r = hr + 1; r < v.length; r++) {
+      var nm = String(v[r][1]).trim();
+      if (!nm) break;
+      out.people.push({ name: nm, income: dashNum_(v[r][2]), expense: dashNum_(v[r][3]), saving: dashNum_(v[r][4]), debt: dashNum_(v[r][5]), dues: dashNum_(v[r][6]), surplus: dashNum_(v[r][7]), cover: dashNum_(v[r][8]), after: dashNum_(v[r][9]), toSave: dashNum_(v[r][10]), sent: dashNum_(v[r][11]) });
+      if (nm === '합계') { out.summary = String(v[r + 1][1]).trim(); break; }
+    }
+  }
+  var yr = dashFindRowStarts_(v, '월별 잉여금');
+  if (yr >= 0) {
+    var labels = v[yr + 1].slice(2, 14).map(function (x) { return String(x).trim(); });
+    var series = {};
+    for (var r2 = yr + 3; r2 < v.length; r2++) {
+      var n2 = String(v[r2][1]).trim();
+      if (!n2 || n2 === '정산 월 내역') break;
+      series[n2] = v[r2].slice(2, 14).map(function (x) { return x === '' || x === '-' ? null : dashNum_(x); });
+    }
+    out.monthly = { labels: labels, series: series };
+  }
+  return out;
+}
