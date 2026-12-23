@@ -72,3 +72,7 @@ select.chip{appearance:none;-webkit-appearance:none;padding-right:28px;backgroun
 @keyframes sh{to{background-position:-200% 0}}
 @media (prefers-reduced-motion:reduce){.skeleton{animation:none}}
 .catrow .track{height:8px;border-radius:4px;background:#EEF0F3;overflow:hidden;display:block}.catrow .track i{display:block;height:100%;background:#EA7A2C;border-radius:4px}
+.lc{position:relative;touch-action:pan-y;cursor:crosshair}
+.lc .tip{position:absolute;top:-6px;background:#1F2328;color:#FFFFFF;border-radius:8px;padding:4px 8px;font-size:12px;white-space:nowrap;pointer-events:none;display:flex;gap:6px;align-items:baseline}
+.lc .tip[hidden]{display:none}
+.lc .tip span{color:#D1D5DB;font-size:11px}

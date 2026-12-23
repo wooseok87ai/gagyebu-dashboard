@@ -129,9 +129,18 @@
       return '<text x="' + (i === 0 ? 0 : X(i)).toFixed(1) + '" y="' + (H + 14) + '" text-anchor="' + anc + '" font-size="10" fill="#4B5563">' + esc(l) + '</text>';
     }).join('');
     var last = pts[pts.length - 1];
-    return '<div class="chart"><svg viewBox="0 -4 ' + W + ' ' + (H + 22) + '" role="img" aria-label="' + esc(opts.aria || '추이') + '">' + grid +
+    // 마우스·터치로 짚으면 세로선과 값을 보여 주기 위한 점 정보
+    var tip = pts.map(function (p) {
+      var l = String(labels[p.i] == null ? '' : labels[p.i]);
+      return { x: +X(p.i).toFixed(1), y: +Y(p.v).toFixed(1), l: /^\d{4}$/.test(l) ? l + '년' : l, v: man(p.v, true) };
+    });
+    return '<div class="chart lc" data-tip="' + esc(JSON.stringify(tip)) + '" data-w="' + W + '" data-h="' + (H + 22) + '">' +
+      '<svg viewBox="0 -4 ' + W + ' ' + (H + 22) + '" role="img" aria-label="' + esc(opts.aria || '추이') + '">' + grid +
       '<path d="' + path + '" fill="none" stroke="#1F2328" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>' +
-      '<circle cx="' + X(last.i).toFixed(1) + '" cy="' + Y(last.v).toFixed(1) + '" r="4" fill="#1F2328"/>' + lab + '</svg></div>';
+      '<circle cx="' + X(last.i).toFixed(1) + '" cy="' + Y(last.v).toFixed(1) + '" r="4" fill="#1F2328"/>' + lab +
+      '<line class="hl" x1="0" x2="0" y1="0" y2="' + H + '" stroke="#1F2328" stroke-width="1" visibility="hidden"/>' +
+      '<circle class="hd" r="4.5" fill="#FFFFFF" stroke="#1F2328" stroke-width="2" visibility="hidden"/></svg>' +
+      '<div class="tip" hidden></div></div>';
   }
   function barPair(months, a, b, sel, aria) {
     var W = 330, H = 150, padR = 34, step = (W - padR) / months.length, bw = Math.min(10, step / 2 - 2);
@@ -417,6 +426,39 @@
       state.conf = { url: url, key: key }; save(LS_CONF, state.conf); setupOpen = false; state.data = null; render(); refresh(true);
     }
   });
+  // 꺾은선 그래프: 짚은 위치에 세로선 + 값 표시
+  var tipChart = null;
+  function tipShow(e) {
+    var c = e.target.closest && e.target.closest('.lc');
+    if (!c) { if (tipChart && e.type === 'pointerdown') tipHide(tipChart); return; }
+    if (tipChart && tipChart !== c) tipHide(tipChart);
+    tipChart = c;
+    var pts = c._pts || (c._pts = JSON.parse(c.getAttribute('data-tip') || '[]'));
+    if (!pts.length) return;
+    var svg = c.querySelector('svg'), r = svg.getBoundingClientRect(), W = +c.getAttribute('data-w');
+    var vx = (e.clientX - r.left) / r.width * W, best = pts[0];
+    pts.forEach(function (p) { if (Math.abs(p.x - vx) < Math.abs(best.x - vx)) best = p; });
+    var hl = svg.querySelector('.hl'), hd = svg.querySelector('.hd'), tp = c.querySelector('.tip');
+    hl.setAttribute('x1', best.x); hl.setAttribute('x2', best.x); hl.setAttribute('visibility', 'visible');
+    hd.setAttribute('cx', best.x); hd.setAttribute('cy', best.y); hd.setAttribute('visibility', 'visible');
+    tp.innerHTML = '<span>' + esc(best.l) + '</span><b>' + esc(best.v) + '</b>';
+    tp.hidden = false;
+    var px = best.x / W * r.width, tw = tp.offsetWidth;
+    tp.style.left = Math.max(0, Math.min(r.width - tw, px - tw / 2)) + 'px';
+  }
+  function tipHide(c) {
+    c.querySelector('.hl').setAttribute('visibility', 'hidden');
+    c.querySelector('.hd').setAttribute('visibility', 'hidden');
+    c.querySelector('.tip').hidden = true;
+    if (tipChart === c) tipChart = null;
+  }
+  app.addEventListener('pointermove', tipShow);
+  document.addEventListener('pointerdown', tipShow);
+  app.addEventListener('pointerout', function (e) {
+    var c = e.target.closest && e.target.closest('.lc');
+    if (c && e.pointerType === 'mouse' && !c.contains(e.relatedTarget)) tipHide(c);
+  });
+
   app.addEventListener('change', function (e) {
     if (e.target.getAttribute('data-act') === 'month') { state.month = e.target.value; render(); }
   });
