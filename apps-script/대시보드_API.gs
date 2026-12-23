@@ -25,10 +25,10 @@ function doGet(e) {
   }
   try {
     var cache = CacheService.getScriptCache();
-    var hit = cache.get('dash_v2');
+    var hit = cache.get('dash_v3');
     if (hit && !(e.parameter && e.parameter.fresh)) return ContentService.createTextOutput(hit).setMimeType(ContentService.MimeType.JSON);
     var out = JSON.stringify(dashBuild_());
-    if (out.length < 90000) cache.put('dash_v2', out, 300); // 5분 캐시
+    if (out.length < 90000) cache.put('dash_v3', out, 300); // 5분 캐시
     return ContentService.createTextOutput(out).setMimeType(ContentService.MimeType.JSON);
   } catch (err) {
     return dashJson_({ ok: false, error: String(err && err.message || err) });
@@ -65,7 +65,7 @@ function dashBuild_() {
     year: settings.year,
     baseDate: settings.baseDate,
     users: settings.users,
-    ledger: dashLedger_(ss, tz),
+    ledger: dashLedger_(ss, tz, settings.accountGroup),
     assets: dashAssets_(ss),
     invest: dashInvest_(ss),
     savings: dashSavings_(ss),
@@ -142,12 +142,22 @@ function dashSettings_(ss) {
     if (!n) break;
     users.push({ name: n, alias: String(v[r2][5]).trim(), memo: String(v[r2][6]).trim() });
   }
-  return { year: year, baseDate: baseRow >= 0 ? dashStr_(v[baseRow][2], tz) : '', users: users };
+  // 계좌 · 자산 정보: 계좌명 → 자산 구분
+  var accountGroup = {};
+  var all = sh.getRange(1, 1, Math.min(sh.getLastRow(), 300), 4).getValues();
+  var ah = dashFindRow_(all, '계좌/자산명');
+  if (ah >= 0) for (var r3 = ah + 1; r3 < all.length; r3++) {
+    var an = String(all[r3][1]).trim();
+    if (!an) break;
+    accountGroup[an] = String(all[r3][3]).trim();
+  }
+  return { year: year, baseDate: baseRow >= 0 ? dashStr_(v[baseRow][2], tz) : '', users: users, accountGroup: accountGroup };
 }
 
 /* ---------- 가계부 기록: 월별 집계 ---------- */
 
-function dashLedger_(ss, tz) {
+function dashLedger_(ss, tz, accountGroup) {
+  accountGroup = accountGroup || {};
   var sh = dashSheet_(ss, DASH_SHEETS.ledger);
   var head = sh.getRange(1, 1, 6, 22).getValues();
   var hr = dashFindRow_(head, '날짜');
@@ -156,7 +166,7 @@ function dashLedger_(ss, tz) {
   function col(name) { var i = H.indexOf(name); if (i < 0) throw new Error('가계부 기록 열 없음: ' + name); return i; }
   var C = {
     date: col('날짜'), type: col('구분'), cat: col('대분류'), sub: col('소분류'), desc: col('내용'),
-    amt: col('금액'), pay: col('결제수단'), link: col('연결(부채·회비)'), who: col('정산 대상')
+    amt: col('금액'), pay: col('결제수단'), link: col('연결(부채·회비)'), who: col('정산 대상'), out: col('실제 출금 계좌')
   };
   var last = sh.getLastRow();
   var n = last - (hr + 1);
@@ -176,7 +186,7 @@ function dashLedger_(ss, tz) {
     var type = String(row[C.type]).trim();
     var amt = dashNum_(row[C.amt]);
     if (!amt) continue;
-    var m = months[ym] || (months[ym] = { income: 0, expense: 0, saving: 0, invest: 0, debt: 0, incomeByCat: {}, expenseByCat: {}, incomeByWho: {}, expenseByWho: {}, expenseByWhoCat: {}, incomeByWhoCat: {}, count: 0 });
+    var m = months[ym] || (months[ym] = { income: 0, expense: 0, saving: 0, invest: 0, debt: 0, fromSavings: 0, fromSavingsItems: [], incomeByCat: {}, expenseByCat: {}, incomeByWho: {}, expenseByWho: {}, expenseByWhoCat: {}, incomeByWhoCat: {}, count: 0 });
     var who = String(row[C.who]).trim() || '공동';
     var cat = String(row[C.cat]).trim() || '기타';
     m.count++;
@@ -190,6 +200,13 @@ function dashLedger_(ss, tz) {
       m.expense += amt;
       m.expenseByCat[cat] = (m.expenseByCat[cat] || 0) + amt;
       m.expenseByWho[who] = (m.expenseByWho[who] || 0) + amt;
+      // 저축·투자 계좌(단기자산이 아닌 계좌)에서 바로 나간 지출 = 모아 둔 돈에서 꺼내 쓴 돈
+      var outAcc = String(row[C.out]).trim();
+      var g = accountGroup[outAcc];
+      if (outAcc && g && g !== '단기자산') {
+        m.fromSavings += amt;
+        m.fromSavingsItems.push({ date: ds, desc: String(row[C.desc]).trim(), account: outAcc, amount: amt });
+      }
       var ew = m.expenseByWhoCat[who] || (m.expenseByWhoCat[who] = {});
       ew[cat] = (ew[cat] || 0) + amt;
     } else if (type === '저축/투자' || type === '저축') {
