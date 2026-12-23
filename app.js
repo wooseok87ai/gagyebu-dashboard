@@ -307,15 +307,26 @@
   function viewWealth() {
     var d = state.data, A = d.assets, kpi = A.kpi || {};
     var net = kpi['순자산'] ? kpi['순자산'].value : 0;
-    var chart, sub = '';
+    var chart, sub = '', netLabel = '순자산', chipsHtml = state.wealthView === 'year' && A.yearly && A.yearly.length ? '<div class="note">자산별로 골라 보기는 월별에서 할 수 있어요.</div>' : '';
     if (state.wealthView === 'year' && A.yearly && A.yearly.length) {
       chart = lineChart(A.yearly.map(function (y) { return y.net; }), A.yearly.map(function (y) { return y.year.replace('년', ''); }), { aria: '연도별 순자산 추이' });
       var ly = A.yearly[A.yearly.length - 1], py = A.yearly[A.yearly.length - 2];
       if (py) sub = '전년보다 ' + manSigned(ly.net - py.net) + ' (' + pct((ly.net - py.net) / py.net, 1) + ')';
     } else {
-      var s = A.monthly ? A.monthly.series['순자산'] : [];
-      chart = lineChart(s, A.monthly ? A.monthly.labels : [], { aria: d.year + '년 월말 순자산 추이' });
-      if (kpi['순자산'] && kpi['순자산'].note) sub = kpi['순자산'].note;
+      var W = wealthSel(A);
+      var s = W.series;
+      if (W.all) {
+        chart = lineChart(s, A.monthly ? A.monthly.labels : [], { aria: d.year + '년 월말 순자산 추이' });
+        if (kpi['순자산'] && kpi['순자산'].note) sub = kpi['순자산'].note;
+      } else {
+        chart = lineChart(s, A.monthly.labels, { aria: d.year + '년 월말 ' + W.title + ' 추이' });
+        var li = -1; s.forEach(function (v, i) { if (v != null) li = i; });
+        if (li >= 0) {
+          net = s[li];
+          if (s[0] != null && li > 0) sub = '전년말 대비 ' + manSigned(s[li] - s[0]) + (s[0] ? ' (' + pct((s[li] - s[0]) / Math.abs(s[0]), 1) + ')' : '');
+        }
+      }
+      netLabel = W.title; chipsHtml = W.chips;
     }
     var groups = (A.groups || []).filter(function (g) { return ['총자산', '부채', '순자산'].indexOf(g.name) < 0 && g.now > 0; }).sort(function (a, b) { return b.now - a.now; });
     var total = kpi['총자산'] ? kpi['총자산'].value : groups.reduce(function (s, g) { return s + g.now; }, 0);
@@ -330,15 +341,53 @@
     var debts = (d.debts.items || []).map(function (x) { return item(x.name, [x.owner, x.kind].filter(Boolean).join(' · '), won(x.balance != null ? x.balance : x.principal)); }).join('');
 
     return top('자산') +
-      '<section class="card" style="gap:8px"><div class="row" style="align-items:center"><span class="label">순자산</span><div class="seg" role="group" aria-label="보기 단위">' +
+      '<section class="card" style="gap:8px"><div class="row" style="align-items:center"><span class="label">' + esc(netLabel) + '</span><div class="seg" role="group" aria-label="보기 단위">' +
       '<button data-act="wview" data-v="month" aria-pressed="' + (state.wealthView === 'month') + '">월별</button><button data-act="wview" data-v="year" aria-pressed="' + (state.wealthView === 'year') + '">연도별</button></div></div>' +
-      '<div class="big">' + man(net, true) + '</div>' + (sub ? '<div class="muted up">' + esc(sub) + '</div>' : '') + chart + '</section>' +
+      chipsHtml + '<div class="big">' + man(net, true) + '</div>' + (sub ? '<div class="muted ' + (/[−-]/.test(sub.split('대비 ')[1] || '') ? 'down' : 'up') + '">' + esc(sub) + '</div>' : '') + chart + '</section>' +
       '<section class="card" style="gap:8px"><div class="row"><h2>자산 구성</h2><span class="muted">총자산 ' + man(total) + '</span></div>' + comp +
       '<div class="catrow divider" style="grid-template-columns:12px 1fr auto"><span class="sq" style="border:1.5px solid #B4541A"></span><span>부채</span><span class="amt exp">−' + man(debtTotal) + '</span></div></section>' +
       (inv ? '<section class="card" style="gap:0"><div class="row" style="margin-bottom:4px"><h2>투자</h2><span class="muted">' + (ik.rate != null && ik.rate !== '' ? '누적 수익률 ' + (typeof ik.rate === 'number' ? pct(ik.rate, 1) : esc(ik.rate)) : '') + '</span></div><div class="list">' + inv + '</div></section>' : '') +
       (sav ? '<section class="card" style="gap:0"><h2 style="margin-bottom:4px">예·적금</h2><div class="list">' + sav + '</div></section>' : '') +
       (debts ? '<section class="card" style="gap:0"><div class="row" style="margin-bottom:4px"><h2>부채</h2><span class="muted">' + man(debtTotal) + '</span></div><div class="list">' + debts + '</div></section>' : '');
   }
+  // 자산 탭: 자산 구분별로 켜고 끄는 칩 (시트 '월별 자산 성장'의 구분 줄을 그대로 씀)
+  var LS_WSEL = 'dash.wsel.v1';
+  var WSKIP = ['총자산', '부채', '순자산', '순자산 전월 대비', '수입', '지출', '저축/투자 납입'];
+  function wealthSel(A) {
+    var ser = (A.monthly && A.monthly.series) || {};
+    var cats = Object.keys(ser).filter(function (k) { return WSKIP.indexOf(k) < 0 && ser[k].some(function (v) { return v; }); });
+    var hasDebt = !!(ser['부채'] && ser['부채'].some(function (v) { return v; }));
+    var allKeys = cats.concat(hasDebt ? ['부채'] : []);
+    if (!cats.length) return { all: true, series: ser['순자산'] || [], title: '순자산', chips: '' };
+    var sel = state.wsel || load(LS_WSEL);
+    sel = (sel || allKeys).filter(function (k) { return allKeys.indexOf(k) >= 0; });
+    if (!sel.some(function (k) { return k !== '부채'; })) sel = allKeys.slice();
+    state.wsel = sel;
+    var on = function (k) { return sel.indexOf(k) >= 0; };
+    var all = allKeys.every(on);
+    var n = (ser['순자산'] || ser['총자산'] || []).length;
+    var series = [];
+    for (var i = 0; i < n; i++) {
+      var has = false, t = 0;
+      cats.forEach(function (k) { if (on(k) && ser[k][i] != null) { has = true; t += ser[k][i]; } });
+      if (on('부채') && ser['부채'] && ser['부채'][i] != null) t -= ser['부채'][i];
+      series.push(has ? t : null);
+    }
+    var picked = cats.filter(on);
+    var title = all ? '순자산' : picked.length === 1 && !on('부채') ? picked[0] :
+      (cats.length - picked.length === 1 && cats.indexOf('부동산') >= 0 && !on('부동산') ? '부동산 뺀 ' + (on('부채') ? '순자산' : '자산') : '고른 자산' + (on('부채') ? ' − 부채' : ''));
+    var presets = [['전체', allKeys]];
+    if (cats.indexOf('부동산') >= 0) presets.push(['부동산 제외', allKeys.filter(function (k) { return k !== '부동산'; })]);
+    if (cats.indexOf('투자') >= 0) presets.push(['투자만', ['투자']]);
+    var same = function (a) { return a.length === sel.length && a.every(on); };
+    var chips = '<div class="chips" role="group" aria-label="자주 쓰는 보기">' + presets.map(function (p) {
+      return '<button class="chip sm" data-act="wpreset" data-keys="' + esc(p[1].join('|')) + '" aria-pressed="' + same(p[1]) + '">' + esc(p[0]) + '</button>'; }).join('') + '</div>' +
+      '<div class="chips" role="group" aria-label="자산 구분 켜고 끄기">' + allKeys.map(function (k) {
+      return '<button class="chip sm tog" data-act="wtoggle" data-k="' + esc(k) + '" aria-pressed="' + on(k) + '">' + (on(k) ? '✓ ' : '') + esc(k) + '</button>'; }).join('') + '</div>';
+    return { all: all, series: series, title: title, chips: chips };
+  }
+  function setWsel(a) { state.wsel = a; save(LS_WSEL, a); render(); }
+
   function item(name, sub, amt) {
     return '<div class="item"><div class="name"><div>' + esc(name) + '</div>' + (sub ? '<div class="s">' + esc(sub) + '</div>' : '') + '</div><span class="amt">' + amt + '</span></div>';
   }
@@ -417,6 +466,13 @@
     if (act === 'refresh') refresh(true);
     else if (act === 'settings') { setupOpen = true; render(); }
     else if (act === 'cancel') { setupOpen = false; render(); }
+    else if (act === 'wpreset') { setWsel(t.getAttribute('data-keys').split('|')); }
+    else if (act === 'wtoggle') {
+      var k = t.getAttribute('data-k'), cur = (state.wsel || []).slice(), ix = cur.indexOf(k);
+      if (ix >= 0) cur.splice(ix, 1); else cur.push(k);
+      if (!cur.some(function (x) { return x !== '부채'; })) return; // 자산을 하나는 남겨 둠
+      setWsel(cur);
+    }
     else if (act === 'pickm') { state.month = t.getAttribute('data-ym'); render(); }
     else if (act === 'who') { state.who = t.getAttribute('data-who'); render(); }
     else if (act === 'wview') { state.wealthView = t.getAttribute('data-v'); render(); }

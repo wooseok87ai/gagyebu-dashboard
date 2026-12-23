@@ -77,3 +77,5 @@ select.chip{appearance:none;-webkit-appearance:none;padding-right:28px;backgroun
 .lc .tip{position:absolute;top:-6px;background:#DCFCE7;border:1px solid #16A34A;color:#14532D;border-radius:8px;padding:4px 8px;font-size:12px;white-space:nowrap;pointer-events:none;display:flex;gap:6px;align-items:baseline}
 .lc .tip[hidden]{display:none}
 .lc .tip span{color:#15803D;font-size:11px}
+.chip.sm{height:30px;padding:0 10px;font-size:12px}
+.chip.tog[aria-pressed="true"]{background:#ECFDF3;border-color:#16A34A;color:#14532D}
