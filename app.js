@@ -138,8 +138,8 @@
       '<svg viewBox="0 -4 ' + W + ' ' + (H + 22) + '" role="img" aria-label="' + esc(opts.aria || '추이') + '">' + grid +
       '<path d="' + path + '" fill="none" stroke="#1F2328" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>' +
       '<circle cx="' + X(last.i).toFixed(1) + '" cy="' + Y(last.v).toFixed(1) + '" r="4" fill="#1F2328"/>' + lab +
-      '<line class="hl" x1="0" x2="0" y1="0" y2="' + H + '" stroke="#1F2328" stroke-width="1" visibility="hidden"/>' +
-      '<circle class="hd" r="4.5" fill="#FFFFFF" stroke="#1F2328" stroke-width="2" visibility="hidden"/></svg>' +
+      '<line class="hl" x1="0" x2="0" y1="0" y2="' + H + '" stroke="#16A34A" stroke-width="1.2" stroke-dasharray="3 3" visibility="hidden"/>' +
+      '<circle class="hd" r="4.5" fill="#FFFFFF" stroke="#16A34A" stroke-width="2" visibility="hidden"/></svg>' +
       '<div class="tip" hidden></div></div>';
   }
   function barPair(months, a, b, sel, aria) {
