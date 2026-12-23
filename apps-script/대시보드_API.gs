@@ -25,10 +25,10 @@ function doGet(e) {
   }
   try {
     var cache = CacheService.getScriptCache();
-    var hit = cache.get('dash_v1');
+    var hit = cache.get('dash_v2');
     if (hit && !(e.parameter && e.parameter.fresh)) return ContentService.createTextOutput(hit).setMimeType(ContentService.MimeType.JSON);
     var out = JSON.stringify(dashBuild_());
-    if (out.length < 90000) cache.put('dash_v1', out, 300); // 5분 캐시
+    if (out.length < 90000) cache.put('dash_v2', out, 300); // 5분 캐시
     return ContentService.createTextOutput(out).setMimeType(ContentService.MimeType.JSON);
   } catch (err) {
     return dashJson_({ ok: false, error: String(err && err.message || err) });
@@ -192,7 +192,7 @@ function dashLedger_(ss, tz) {
       m.expenseByWho[who] = (m.expenseByWho[who] || 0) + amt;
       var ew = m.expenseByWhoCat[who] || (m.expenseByWhoCat[who] = {});
       ew[cat] = (ew[cat] || 0) + amt;
-    } else if (type === '저축') {
+    } else if (type === '저축/투자' || type === '저축') {
       m.saving += amt;
     } else if (type === '투자') {
       m.invest += amt;
