@@ -584,10 +584,13 @@
   }
   function neighbor(dir) { var i = TAB_ORDER.indexOf(route), n = TAB_ORDER.length; return TAB_ORDER[(i + dir + n) % n]; }
   function setX(el, x, anim) {
-    el.style.transition = anim ? 'transform .26s cubic-bezier(.2,.7,.3,1)' : 'none';
+    el.style.transition = anim ? 'transform .26s cubic-bezier(.2,.7,.3,1), opacity .26s ease-out' : 'none';
     el.style.transform = x ? 'translate3d(' + x + 'px,0,0)' : '';
+    // 화면 가운데서 멀어질수록 반투명하게 (최대 45%까지 흐려짐)
+    var p = Math.min(1, Math.abs(x) / (window.innerWidth || 1));
+    el.style.opacity = p > 0.001 ? String(1 - 0.45 * p) : '';
   }
-  function dropPeek() { if (peek) { peek.remove(); peek = null; } app.style.transition = ''; app.style.transform = ''; }
+  function dropPeek() { if (peek) { peek.remove(); peek = null; } app.style.transition = ''; app.style.transform = ''; app.style.opacity = ''; }
   app.addEventListener('touchstart', function (e) {
     sw0 = null;
     if (swBusy || e.touches.length !== 1 || !state.conf || setupOpen || !state.data) return;
