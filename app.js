@@ -573,32 +573,69 @@
       state.month = inY.indexOf(same) >= 0 ? same : inY[0]; render();
     }
   });
-  var swipeDir = 0;
-  window.addEventListener('hashchange', function () {
-    render(); window.scrollTo(0, 0);
-    if (swipeDir) {
-      app.classList.remove('slide-l', 'slide-r'); void app.offsetWidth;
-      app.classList.add(swipeDir > 0 ? 'slide-l' : 'slide-r'); swipeDir = 0;
-    }
-  });
-  // 옆으로 밀어서 탭 이동 (맨 끝에서는 반대쪽 끝으로)
-  var TAB_ORDER = ['home', 'flow', 'wealth', 'split'], sw0 = null;
+  window.addEventListener('hashchange', function () { render(); window.scrollTo(0, 0); });
+
+  // 옆으로 밀어서 탭 이동: 손가락을 따라 지금 화면과 옆 화면이 이어져 움직임 (맨 끝에서는 반대쪽 끝으로)
+  var TAB_ORDER = ['home', 'flow', 'wealth', 'split'], sw0 = null, peek = null, swBusy = false;
+  function viewFor(r) {
+    var keep = route; route = r;
+    var h = r === 'flow' ? viewFlow() : r === 'wealth' ? viewWealth() : r === 'split' ? viewSplit() : viewHome();
+    route = keep; return h;
+  }
+  function neighbor(dir) { var i = TAB_ORDER.indexOf(route), n = TAB_ORDER.length; return TAB_ORDER[(i + dir + n) % n]; }
+  function setX(el, x, anim) {
+    el.style.transition = anim ? 'transform .26s cubic-bezier(.2,.7,.3,1)' : 'none';
+    el.style.transform = x ? 'translate3d(' + x + 'px,0,0)' : '';
+  }
+  function dropPeek() { if (peek) { peek.remove(); peek = null; } app.style.transition = ''; app.style.transform = ''; }
   app.addEventListener('touchstart', function (e) {
-    if (e.touches.length !== 1 || !state.conf || setupOpen) { sw0 = null; return; }
-    var t = e.target;
-    if (t.closest('.lc, select, input, textarea, .chips, .seg')) { sw0 = null; return; } // 그래프 짚기·버튼 줄은 제외
-    sw0 = { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now() };
-  }, { passive: true });
-  app.addEventListener('touchend', function (e) {
-    if (!sw0) return;
-    var c = e.changedTouches[0], dx = c.clientX - sw0.x, dy = c.clientY - sw0.y, dt = Date.now() - sw0.t;
     sw0 = null;
-    if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5 || dt > 700) return;
-    var i = TAB_ORDER.indexOf(route), n = TAB_ORDER.length;
-    var next = dx < 0 ? (i + 1) % n : (i - 1 + n) % n;
-    swipeDir = dx < 0 ? 1 : -1;
-    location.hash = '#' + TAB_ORDER[next];
+    if (swBusy || e.touches.length !== 1 || !state.conf || setupOpen || !state.data) return;
+    if (e.target.closest('.lc, select, input, textarea, .chips, .seg')) return; // 그래프 짚기·버튼 줄은 제외
+    sw0 = { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now(), mode: '', dir: 0, dx: 0 };
   }, { passive: true });
+  app.addEventListener('touchmove', function (e) {
+    if (!sw0) return;
+    var dx = e.touches[0].clientX - sw0.x, dy = e.touches[0].clientY - sw0.y;
+    if (!sw0.mode) {
+      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+      sw0.mode = Math.abs(dx) > Math.abs(dy) * 1.2 ? 'h' : 'v';
+      if (sw0.mode === 'v') { sw0 = null; return; }
+    }
+    e.preventDefault(); // 옆으로 미는 동안은 세로 스크롤 막기
+    var dir = dx < 0 ? 1 : -1, W = window.innerWidth;
+    if (dir !== sw0.dir) {
+      sw0.dir = dir;
+      if (!peek) {
+        peek = document.createElement('main'); peek.className = 'peek'; peek.setAttribute('aria-hidden', 'true');
+        document.body.appendChild(peek);
+      }
+      peek.innerHTML = viewFor(neighbor(dir));
+      peek.style.top = (-window.scrollY) + 'px';
+    }
+    sw0.dx = dx;
+    setX(app, dx); setX(peek, dx + dir * W);
+  }, { passive: false });
+  function endSwipe() {
+    if (!sw0) return;
+    var s0 = sw0; sw0 = null;
+    if (s0.mode !== 'h' || !peek) { dropPeek(); return; }
+    var W = window.innerWidth, dt = Date.now() - s0.t, dx = s0.dx;
+    var go = Math.abs(dx) > W * 0.28 || (Math.abs(dx) > 40 && Math.abs(dx) / dt > 0.45);
+    swBusy = true;
+    if (go) {
+      setX(app, -s0.dir * W, true); setX(peek, 0.0001, true);
+      setTimeout(function () {
+        dropPeek(); swBusy = false;
+        location.hash = '#' + neighbor(s0.dir);
+      }, 270);
+    } else {
+      setX(app, 0, true); setX(peek, s0.dir * W, true);
+      setTimeout(function () { dropPeek(); swBusy = false; }, 270);
+    }
+  }
+  app.addEventListener('touchend', endSwipe, { passive: true });
+  app.addEventListener('touchcancel', endSwipe, { passive: true });
   document.addEventListener('visibilitychange', function () {
     if (document.visibilityState === 'visible' && state.data && Date.now() - Date.parse(state.data.generatedAt + '+09:00') > 10 * 60 * 1000) refresh(false);
   });
