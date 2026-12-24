@@ -1,4 +1,4 @@
-/* 우리집 한눈에 — 부부 가계부 대시보드 (읽기 전용) */
+/* 뿡이네 한눈에 — 부부 가계부 대시보드 (읽기 전용) */
 (function () {
   'use strict';
 
@@ -235,7 +235,7 @@
       if (tot) ins.push(['#6B7280', ymLabel(st.month) + ' 정산: 추가저축 <b>' + man(tot.toSave) + '</b>']);
     }
 
-    return top('우리집 한눈에') +
+    return top('뿡이네 한눈에') +
       '<section class="card"><div class="row"><span class="label">순자산</span>' +
       (mom != null ? '<span class="muted ' + (mom >= 0 ? 'up' : 'down') + '" style="font-weight:500">' + (A.monthly ? esc(nwLabels[lastIdx]) + ' ' : '') + '전월보다 ' + manSigned(mom) + '</span>' : '') + '</div>' +
       '<div class="big">' + man(net, true) + '</div>' +
@@ -496,7 +496,7 @@
     Array.prototype.forEach.call(tabs.querySelectorAll('a'), function (a) {
       if (a.getAttribute('data-tab') === route) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     });
-    if (!state.data) { app.innerHTML = top('우리집 한눈에') + '<div class="skeleton"></div><div class="skeleton"></div>'; return; }
+    if (!state.data) { app.innerHTML = top('뿡이네 한눈에') + '<div class="skeleton"></div><div class="skeleton"></div>'; return; }
     if (!state.month) state.month = state.data.ledger.latestMonth;
     var html = route === 'flow' ? viewFlow() : route === 'wealth' ? viewWealth() : route === 'split' ? viewSplit() : viewHome();
     app.innerHTML = html;
