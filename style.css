@@ -91,3 +91,6 @@ select.chip{appearance:none;-webkit-appearance:none;padding-right:28px;backgroun
 body{overflow-x:hidden}
 #app{will-change:transform}
 main.peek{position:fixed;left:0;right:0;z-index:5;pointer-events:none;will-change:transform;min-height:100vh;background:#F5F6F8}
+/* 안드로이드: 옆으로 밀 때 화면이 늘어났다 돌아오는 '오버스크롤 늘어남' 효과 끄기 */
+html,body{overflow-x:hidden;overscroll-behavior-x:none}
+#app{touch-action:pan-y pinch-zoom}
