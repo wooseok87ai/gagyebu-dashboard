@@ -586,9 +586,9 @@
   function setX(el, x, anim) {
     el.style.transition = anim ? 'transform .26s cubic-bezier(.2,.7,.3,1), opacity .26s ease-out' : 'none';
     el.style.transform = x ? 'translate3d(' + x + 'px,0,0)' : '';
-    // 화면 가운데서 멀어질수록 반투명하게 (최대 45%까지 흐려짐)
+    // 화면 가운데서 멀어질수록 반투명하게 (최대 75%까지 흐려짐)
     var p = Math.min(1, Math.abs(x) / (window.innerWidth || 1));
-    el.style.opacity = p > 0.001 ? String(1 - 0.45 * p) : '';
+    el.style.opacity = p > 0.001 ? String(1 - 0.75 * p) : '';
   }
   function dropPeek() { if (peek) { peek.remove(); peek = null; } app.style.transition = ''; app.style.transform = ''; app.style.opacity = ''; }
   app.addEventListener('touchstart', function (e) {
