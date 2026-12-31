@@ -264,3 +264,9 @@ main.wide .lc .tip{flex-direction:column;align-items:flex-start;gap:2px}
 .tbl.fx .w-memo{width:72px}
 .tbl.fx .w-amt{width:80px}
 .tbl.fx .w-day{width:38px}
+.tbl.vals tr.sec td{background:#F7F8FA;font-size:12px;padding:8px}
+.tbl.vals tr.st-auto td{background:#F6FBF8}
+.tbl.vals .tiny{margin-top:3px}
+.tbl.vals .tiny.warn{color:#B45309}
+.linkbtn{border:0;background:none;padding:0;color:#1D4ED8;font:inherit;text-decoration:underline;cursor:pointer}
+.folio-line{background:#FFFFFF;border-radius:12px;padding:8px 14px}

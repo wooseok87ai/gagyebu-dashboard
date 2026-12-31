@@ -38,6 +38,8 @@ function doPost(e) {
       case 'undo': res = admUndo_(ss, body); break;
       case 'vals': res = admVals_(ss, body); break;
       case 'valsSave': res = admValsSave_(ss, body); break;
+      case 'folioSet': res = admFolioSet_(body); break;
+      case 'folioMap': res = admFolioMap_(ss, body); break;
       case 'settle': res = admSettle_(ss, body, false); break;
       case 'settleInsert': res = admSettle_(ss, body, true); break;
       case 'fixedList': res = admFixedMonth_(ss, body.month, function () { return admFixedList_(ss); }); break;
@@ -397,7 +399,7 @@ function admVals_(ss, body) {
     var prev = mine.filter(function (r) { return r.d < startD; }).pop() || null;
     return { acct: a.acct, group: a.group, owner: a.owner, kind: a.kind, cur: cur, prev: prev };
   });
-  return { ok: true, month: ym, end: endD, months: admMonths_(tz, 12, true), items: items };
+  return { ok: true, month: ym, end: endD, months: admMonths_(tz, 12, true), items: items, folio: admFolioFor_(startD, endD, items) };
 }
 function admValsSave_(ss, body) {
   var p = admYm_(body.month);
@@ -559,4 +561,71 @@ function admFixedInsert_(ss) {
   var res = admFixedList_(ss);
   res.done = { id: id, start: put.start, end: put.end, count: fixed.length, sums: put.sums };
   return res;
+}
+
+
+/* ======================= 폴리오(내 증권) 평가액 가져오기 ======================= */
+// '내 증권' 시트의 '자산기록' 탭(날짜, 계좌, 순자산)을 읽기만 해요. 증권사 키나 계좌번호는 쓰지 않아요.
+// 시트 ID와 계좌 짝은 스크립트 속성(FOLIO_SHEET_ID, FOLIO_MAP)에만 저장돼요.
+var FOLIO_TAB = '자산기록';
+function admFolioRows_() {
+  var id = PropertiesService.getScriptProperties().getProperty('FOLIO_SHEET_ID');
+  if (!id) return null;
+  var sh = SpreadsheetApp.openById(id).getSheetByName(FOLIO_TAB);
+  if (!sh) throw new Error("내 증권 시트에 '" + FOLIO_TAB + "' 탭이 없어요");
+  var n = sh.getLastRow() - 1;
+  if (n < 1) return [];
+  return sh.getRange(2, 1, n, 3).getValues().map(function (r) {
+    var d = r[0] instanceof Date ? Utilities.formatDate(r[0], 'Asia/Seoul', 'yyyy-MM-dd') : String(r[0]).slice(0, 10);
+    return { d: d, acct: String(r[1]).replace(/^'/, ''), v: Number(r[2]) };
+  }).filter(function (x) { return /^\d{4}-\d{2}-\d{2}$/.test(x.d) && x.acct && isFinite(x.v); });
+}
+function admFolioMapGet_() { try { return JSON.parse(PropertiesService.getScriptProperties().getProperty('FOLIO_MAP') || '{}'); } catch (e) { return {}; } }
+function admFolioFor_(startD, endD, items) {
+  var out = { linked: false, names: [], map: admFolioMapGet_(), values: {} };
+  var rows;
+  try { rows = admFolioRows_(); } catch (e) { out.error = '내 증권 시트를 읽지 못했어요 (' + (e && e.message || e) + ')'; out.linked = true; return out; }
+  if (rows === null) return out;
+  out.linked = true;
+  var seen = {};
+  rows.forEach(function (x) { seen[x.acct] = true; });
+  out.names = Object.keys(seen).sort();
+  out.lastDate = rows.reduce(function (m, x) { return x.d > m ? x.d : m; }, '');
+  items.forEach(function (it) {
+    var f = out.map[it.acct];
+    if (!f) return;
+    var best = null;
+    rows.forEach(function (x) { if (x.acct === f && x.d >= startD && x.d <= endD && (!best || x.d >= best.d)) best = x; });
+    if (best) out.values[it.acct] = { d: best.d, v: Math.round(best.v), name: f };
+  });
+  return out;
+}
+function admFolioSet_(body) {
+  var props = PropertiesService.getScriptProperties();
+  if (body.clear) { props.deleteProperty('FOLIO_SHEET_ID'); return { ok: true, linked: false }; }
+  var m = String(body.url || '').match(/\/d\/([a-zA-Z0-9_-]{20,})/) || String(body.url || '').match(/^([a-zA-Z0-9_-]{25,})$/);
+  if (!m) return { ok: false, error: "'내 증권' 시트 주소를 붙여 넣어 주세요 (docs.google.com/spreadsheets/d/… 형태)" };
+  var sh;
+  try { sh = SpreadsheetApp.openById(m[1]).getSheetByName(FOLIO_TAB); }
+  catch (e) { return { ok: false, error: '시트를 열지 못했어요. 같은 구글 계정의 시트인지, 스크립트 편집기에서 checkFolio를 한 번 실행해 권한을 허용했는지 확인해 주세요 (' + (e && e.message || e) + ')' }; }
+  if (!sh) return { ok: false, error: "그 시트에 '" + FOLIO_TAB + "' 탭이 없어요. 폴리오의 '내 증권' 시트가 맞는지 확인해 주세요" };
+  props.setProperty('FOLIO_SHEET_ID', m[1]);
+  return { ok: true, linked: true };
+}
+function admFolioMap_(ss, body) {
+  var known = {}; admValAccounts_(ss).forEach(function (a) { known[a.acct] = true; });
+  var map = admFolioMapGet_();
+  Object.keys(body.map || {}).forEach(function (k) {
+    if (!known[k]) return;
+    var v = String(body.map[k] || '').slice(0, 80);
+    if (v) map[k] = v; else delete map[k];
+  });
+  PropertiesService.getScriptProperties().setProperty('FOLIO_MAP', JSON.stringify(map));
+  return { ok: true, map: map };
+}
+/** 처음 한 번 편집기에서 실행: 다른 시트를 읽는 권한을 허용하고, 연결돼 있으면 자산기록 줄 수를 보여 줘요. */
+function checkFolio() {
+  var rows = admFolioRows_();
+  Logger.log(rows === null ? '권한 확인 끝. 이제 PC 화면 › 월말 평가액에서 내 증권 시트 주소를 넣어 주세요.' : '내 증권 자산기록 ' + rows.length + '줄을 읽었어요.');
+  SpreadsheetApp.getActiveSpreadsheet();
 }

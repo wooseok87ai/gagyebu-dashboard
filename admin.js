@@ -315,40 +315,79 @@
       .catch(function (e) { V.err = '평가액을 받지 못했어요 (' + e.message + ')'; })
       .then(function () { V.busy = ''; host.render(); });
   }
-  function vVal(it, f) { var e = V.edit[it.acct]; if (e && f in e) return e[f]; return it.cur ? (f === 'v' ? it.cur.v : it.cur.memo) : ''; }
+  function fo() { return (V.data && V.data.folio) || { linked: false, names: [], map: {}, values: {} }; }
+  function fMap(it) { return fo().map[it.acct] || ''; }
+  function fVal(it) { return fMap(it) ? fo().values[it.acct] || null : null; }
+  // 칸에 보일 값: 고친 값 > 저장된 값 > (저장된 게 없으면) 폴리오 값
+  function vVal(it, f) {
+    var e = V.edit[it.acct]; if (e && f in e) return e[f];
+    if (it.cur) return f === 'v' ? it.cur.v : it.cur.memo;
+    var fv = fVal(it);
+    if (fv) return f === 'v' ? fv.v : (e && 'v' in e && numIn(e.v) !== fv.v ? '' : '폴리오 ' + md(fv.d));
+    return '';
+  }
   function vChanged() {
     return (V.data ? V.data.items : []).filter(function (it) {
-      var e = V.edit[it.acct]; if (!e) return false;
+      var v = numIn(vVal(it, 'v')), m = vVal(it, 'memo');
       var v0 = it.cur ? it.cur.v : null, m0 = it.cur ? it.cur.memo : '';
-      return ('v' in e && numIn(e.v) !== v0) || ('memo' in e && e.memo !== m0);
+      return v !== v0 || (v != null && m !== m0);
     });
   }
   function vFoot() {
     var items = V.data ? V.data.items : [], ch = vChanged();
     var filled = items.filter(function (it) { return numIn(vVal(it, 'v')) != null; }).length;
-    return '<div><b>' + esc(ymText(V.month)) + ' 말 평가액 ' + filled + ' / ' + items.length + '개</b><span>' + (ch.length ? '바뀐 계좌 ' + ch.length + '개, 저장하면 투자금 관리 탭 평가액 기록에 들어가요' : '칸에 금액을 적으면 저장 버튼이 켜져요') + '</span></div>' +
+    var fromF = ch.filter(function (it) { var x = fVal(it); return x && numIn(vVal(it, 'v')) === x.v; }).length;
+    return '<div><b>' + esc(ymText(V.month)) + ' 말 평가액 ' + filled + ' / ' + items.length + '개</b><span>' + (ch.length ? '저장할 계좌 ' + ch.length + '개' + (fromF ? ' (폴리오 값 ' + fromF + '개 포함)' : '') + ', 저장하면 투자금 관리 탭 평가액 기록에 들어가요' : '칸에 금액을 적으면 저장 버튼이 켜져요') + '</span></div>' +
       '<div class="foot-btns"><button class="btn sm" data-adm="vsave"' + (!ch.length || V.busy ? ' disabled' : '') + '>' + (V.busy === '저장' ? '저장하는 중…' : '저장') + '</button></div>';
+  }
+  function folioCard() {
+    var F0 = fo();
+    if (F0.linked && !V.relink) {
+      return '<div class="adm-bar folio-line"><span class="muted">폴리오(내 증권) 연결됨 · 계좌 ' + F0.names.length + '개' + (F0.lastDate ? ' · 마지막 기록 ' + esc(md(F0.lastDate)) : '') + '</span>' +
+        '<button class="btn ghost sm" data-adm="frelink">시트 바꾸기</button></div>' + (F0.error ? banner(F0.error) : '');
+    }
+    return '<section class="card"><h2>폴리오에서 평가액 가져오기</h2>' +
+      '<p class="note" style="margin:0">폴리오의 \'내 증권\' 구글 시트 주소를 넣으면, 그 시트의 자산기록 탭에서 계좌별 월말 순자산을 읽어 와요. 읽기만 하고 아무것도 바꾸지 않아요. 주소는 스크립트에만 저장돼요.</p>' +
+      '<p class="note" style="margin:0">처음 한 번은 가계부 시트의 Apps Script 편집기에서 <b>checkFolio</b> 함수를 실행해 다른 시트를 읽는 권한을 허용해 주세요.</p>' +
+      '<div class="row" style="gap:8px"><input id="folio-url" class="cell-in" style="flex:1;width:auto;height:38px" placeholder="https://docs.google.com/spreadsheets/d/…" autocomplete="off">' +
+      '<button class="btn sm" data-adm="fset"' + (V.busy ? ' disabled' : '') + '>' + (V.busy === '연결' ? '확인하는 중…' : '연결') + '</button>' + (F0.linked ? '<button class="btn ghost sm" data-adm="frelink">취소</button>' : '') + '</div>' + banner(V.folioErr) + '</section>';
+  }
+  function vRow(it) {
+    var F0 = fo(), map = fMap(it), fv = fVal(it);
+    var v = vVal(it, 'v'), n = numIn(v), pv = it.prev ? it.prev.v : null;
+    var diff = n != null && pv != null ? n - pv : null;
+    var src = '';
+    if (F0.linked) {
+      src = '<select class="cell-sel plain" data-adm="vmap" data-k="' + esc(it.acct) + '" aria-label="' + esc(it.acct) + ' 가져올 곳"><option value="">직접 적기</option>' +
+        F0.names.concat(map && F0.names.indexOf(map) < 0 ? [map] : []).map(function (x) { return '<option value="' + esc(x) + '"' + (x === map ? ' selected' : '') + '>폴리오 · ' + esc(x) + '</option>'; }).join('') + '</select>';
+    }
+    var hint = '';
+    if (map && fv) {
+      var same = n === fv.v;
+      hint = '<div class="tiny">' + (same ? '폴리오 ' + esc(md(fv.d)) + ' 값' : '폴리오 ' + esc(md(fv.d)) + ': ' + comma(fv.v) + ' <button class="linkbtn" data-adm="vuse" data-k="' + esc(it.acct) + '">이 값 쓰기</button>') + '</div>';
+    } else if (map) hint = '<div class="tiny warn">폴리오에 이 달 기록이 없어요</div>';
+    var auto = map && fv && n === fv.v && !(it.cur && it.cur.v === n);
+    return '<tr' + (auto ? ' class="st-auto"' : '') + '><td><span class="dot" style="background:' + (GC[it.group] || '#C9CDD3') + '"></span>' + esc(it.acct) + ' <span class="muted">' + esc(it.owner) + '</span></td>' +
+      '<td>' + esc(it.group) + '</td>' + (F0.linked ? '<td>' + src + '</td>' : '') +
+      '<td class="num">' + (it.prev ? comma(it.prev.v) + ' <span class="muted">' + esc(md(it.prev.d)) + '</span>' : '<span class="muted">없음</span>') + '</td>' +
+      '<td class="num"><input class="cell-in num" inputmode="numeric" data-adm="vin" data-k="' + esc(it.acct) + '" data-f="v" value="' + esc(n != null ? comma(n) : '') + '" placeholder="' + esc(pv != null ? comma(pv) : '금액') + '" aria-label="' + esc(it.acct) + ' 평가액">' + hint + '</td>' +
+      '<td class="num" id="vdiff-' + esc(it.acct.replace(/\s/g, '_')) + '">' + (diff == null ? '' : '<span class="' + (diff > 0 ? 'up' : diff < 0 ? 'down' : '') + '">' + esc(sgnMan(diff)) + '</span>') + '</td>' +
+      '<td><input class="cell-in" data-adm="vin" data-k="' + esc(it.acct) + '" data-f="memo" value="' + esc(vVal(it, 'memo')) + '" placeholder="메모" aria-label="' + esc(it.acct) + ' 메모"></td></tr>';
   }
   function viewVals() {
     if (!V.data && !V.busy && !V.err) loadVals('');
     var d = V.data;
-    var top = head('월말 평가액', '투자·연금·부동산 계좌의 그달 말 평가액을 적어요. 대시보드의 투자 수익과 자산 그래프가 이 값을 써요.', 0);
+    var top = head('월말 평가액', '투자·연금·부동산 계좌의 그달 말 평가액이에요. 폴리오에 있는 계좌는 자동으로 채우고, 나머지만 직접 적어요.', 0);
     if (!d) return top + banner(V.err) + (V.err ? '' : '<div class="skeleton" style="height:240px"></div>');
-    var rows = d.items.map(function (it) {
-      var v = vVal(it, 'v'), n = numIn(v), pv = it.prev ? it.prev.v : null;
-      var diff = n != null && pv != null ? n - pv : null;
-      return '<tr><td><span class="dot" style="background:' + (GC[it.group] || '#C9CDD3') + '"></span>' + esc(it.acct) + ' <span class="muted">' + esc(it.owner) + '</span></td>' +
-        '<td>' + esc(it.group) + '</td>' +
-        '<td class="num">' + (it.prev ? comma(it.prev.v) + ' <span class="muted">' + esc(md(it.prev.d)) + '</span>' : '<span class="muted">없음</span>') + '</td>' +
-        '<td class="num"><input class="cell-in num" inputmode="numeric" data-adm="vin" data-k="' + esc(it.acct) + '" data-f="v" value="' + esc(n != null ? comma(n) : '') + '" placeholder="' + esc(pv != null ? comma(pv) : '금액') + '" aria-label="' + esc(it.acct) + ' 평가액"></td>' +
-        '<td class="num" id="vdiff-' + esc(it.acct.replace(/\s/g, '_')) + '">' + (diff == null ? '' : '<span class="' + (diff > 0 ? 'up' : diff < 0 ? 'down' : '') + '">' + esc(sgnMan(diff)) + '</span>') + '</td>' +
-        '<td><input class="cell-in" data-adm="vin" data-k="' + esc(it.acct) + '" data-f="memo" value="' + esc(vVal(it, 'memo')) + '" placeholder="메모" aria-label="' + esc(it.acct) + ' 메모"></td></tr>';
-    }).join('');
-    return top +
+    var F0 = fo(), cols = F0.linked ? 7 : 6;
+    var autoRows = d.items.filter(function (it) { return F0.linked && fMap(it); }), manRows = d.items.filter(function (it) { return !(F0.linked && fMap(it)); });
+    var sec = function (t, sub, list) { return list.length ? '<tr class="sec"><td colspan="' + cols + '"><b>' + esc(t) + '</b> <span class="muted">' + esc(sub) + '</span></td></tr>' + list.map(vRow).join('') : ''; };
+    var body = F0.linked ? sec('폴리오에서 가져옴', autoRows.length + '개 · 저장 전에 확인하고 고칠 수 있어요', autoRows) + sec('직접 적기', manRows.length + '개 · 폴리오에 없는 계좌는 \'직접 적기\'로 두세요', manRows) : d.items.map(vRow).join('');
+    return top + folioCard() +
       '<div class="adm-bar"><div class="row" style="gap:10px;align-items:center">' + monthSel('vmonth', d.months, V.month) + '<span class="muted">' + esc(md(d.end)) + ' 기준으로 저장돼요</span></div></div>' +
       banner(V.err) + banner(V.msg, 'ok') +
-      '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>계좌</th><th>구분</th><th class="num">지난 평가액</th><th class="num">' + esc(ymText(V.month)) + ' 말 평가액</th><th class="num">변화</th><th>메모</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
-      '<p class="note">이미 적은 달을 고르면 그 값이 나와요. 금액을 지우고 저장하면 그달 기록이 지워져요. 원금·납입액은 가계부 내역에서 계산하니 평가액만 적으면 돼요.</p>' +
+      '<div class="tbl-wrap"><table class="tbl vals"><thead><tr><th>계좌</th><th>구분</th>' + (F0.linked ? '<th>가져올 곳</th>' : '') + '<th class="num">지난 평가액</th><th class="num">' + esc(ymText(V.month)) + ' 말 평가액</th><th class="num">변화</th><th>메모</th></tr></thead><tbody>' + body + '</tbody></table></div>' +
+      '<p class="note">폴리오 값은 그달 안의 마지막 기록이에요. 달이 아직 안 끝났으면 가장 최근 날 값이 들어가요. 이미 저장한 달은 저장한 값이 보이고, 폴리오 값과 다르면 \'이 값 쓰기\'로 바꿀 수 있어요. 금액을 지우고 저장하면 그달 기록이 지워져요.</p>' +
       '<div class="adm-foot" id="vfoot">' + vFoot() + '</div><div style="height:80px"></div>';
   }
   function saveVals() {
@@ -358,6 +397,20 @@
     api('valsSave', { month: V.month, items: ch.map(function (it) { return { acct: it.acct, v: numIn(vVal(it, 'v')), memo: vVal(it, 'memo') }; }) })
       .then(function (r) { var c = r.count; V.msg = ymText(V.month) + ' 평가액을 저장했어요 (새로 ' + c.add + ' · 고침 ' + c.change + (c.del ? ' · 지움 ' + c.del : '') + ')'; V.data = null; V.busy = ''; loadVals(V.month); host.refresh(true); })
       .catch(function (e) { V.err = '저장하지 못했어요: ' + e.message; V.busy = ''; host.render(); });
+  }
+  function folioSet() {
+    var u = (document.getElementById('folio-url') || {}).value || '';
+    V.busy = '연결'; V.folioErr = ''; host.render();
+    api('folioSet', { url: u.trim() }).then(function () { V.relink = false; V.busy = ''; loadVals(V.month); })
+      .catch(function (e) { V.folioErr = e.message; V.busy = ''; host.render(); });
+  }
+  function folioMap(acct, name) {
+    var m = {}; m[acct] = name;
+    V.data.folio.map[acct] = name; if (!name) delete V.data.folio.map[acct];
+    if (V.edit[acct]) delete V.edit[acct];
+    host.render();
+    api('folioMap', { map: m }).then(function () { loadVals(V.month); })
+      .catch(function (e) { V.err = '짝을 저장하지 못했어요: ' + e.message; host.render(); });
   }
 
   // ---------- 정산 ----------
@@ -511,6 +564,9 @@
   function click2(a, t) {
     var k = t.getAttribute('data-k');
     if (a === 'vsave') saveVals();
+    else if (a === 'fset') folioSet();
+    else if (a === 'frelink') { V.relink = !V.relink; V.folioErr = ''; host.render(); }
+    else if (a === 'vuse') { var it0 = V.data.items.filter(function (x) { return x.acct === k; })[0], fv0 = it0 && fVal(it0); if (fv0) { V.edit[k] = { v: fv0.v, memo: '폴리오 ' + md(fv0.d) }; host.render(); } }
     else if (a === 'tinsert') insertSettle();
     else if (a === 'fsave') saveFixed();
     else if (a === 'finsert') insertFixed();
@@ -530,6 +586,7 @@
     if (a === 'vmonth') { V.msg = ''; loadVals(t.value); }
     else if (a === 'tmonth') { T.done = null; loadSettle(t.value); }
     else if (a === 'fmonth') { if (fChanged().length && !confirmLose()) { t.value = F.month; return true; } F.done = null; F.msg = ''; loadFixed(t.value); }
+    else if (a === 'vmap') folioMap(k, t.value);
     else if (a === 'vin') {
       (V.edit[k] = V.edit[k] || {})[f] = t.value;
       if (f === 'v') { var n = numIn(t.value); t.value = n != null ? comma(n) : ''; }
