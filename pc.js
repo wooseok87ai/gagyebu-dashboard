@@ -275,19 +275,19 @@
         (x[3] ? '<a href="' + x[3][0] + '">' + esc(x[3][1]) + '</a>' : '') + '</div>';
     }).join('');
   }
-  // 계좌별 수익률은 폴리오에서 본다. 여기에는 합계와, 공동 계좌와 폴리오에 없는 계좌만 남긴다
+  // 월말 평가액으로 본 계좌별 수익률. 종목과 날마다의 수익률은 폴리오에서 본다
   function investCard() {
-    var iv = D().invest || {}, k = iv.kpi || {}, acc = iv.accounts || [], rest = H.homeAccounts(D());
+    var iv = D().invest || {}, k = iv.kpi || {}, acc = iv.accounts || [];
     if (!acc.length) return h2('투자·연금', '') + '<p class="note">투자금 관리 탭에 계좌가 없어요.</p>';
     var newest = acc.reduce(function (s, a) { return a.asOf > s ? a.asOf : s; }, '');
     var rate = function (v) { return typeof v === 'number' ? (v >= 0 ? '+' : '') + (v * 100).toFixed(1) + '%' : '-'; };
     return h2('투자·연금', newest ? Number(newest.slice(5, 7)) + '월 ' + Number(newest.slice(8)) + '일 평가 기준' : '') +
       '<table class="pc-tbl"><thead><tr><th>계좌</th><th class="num">평가액</th><th class="num">손익</th><th class="num">수익률</th></tr></thead><tbody>' +
       '<tr><td class="b">합계<div class="tiny">원금 ' + man(k.principal) + '</div></td><td class="num b">' + man(k.value) + '</td><td class="num ' + upc(k.gain) + '">' + sgn(k.gain) + '</td><td class="num b ' + upc(k.gain) + '">' + rate(k.rate) + '</td></tr>' +
-      rest.map(function (a) {
+      acc.map(function (a) {
         var old = a.asOf && a.asOf < newest;
         return '<tr><td>' + esc(a.name) + '<div class="tiny">' + esc(a.owner) + (old ? ' · ' + esc(a.asOf.slice(5).replace('-', '/')) + ' 평가' : '') + '</div></td><td class="num">' + man(a.value) + '</td><td class="num ' + upc(a.gain) + '">' + sgn(a.gain) + '</td><td class="num ' + upc(a.gain) + '">' + rate(a.rate) + '</td></tr>';
-      }).join('') + '</tbody></table><a class="folio-link" href="' + H.FOLIO + '">폴리오에서 계좌별로 보기</a>';
+      }).join('') + '</tbody></table><a class="folio-link" href="' + H.FOLIO + '">폴리오에서 자세히 보기</a>';
   }
   function duesCard() {
     var d = D(), du = d.dues || { items: [] }, st = d.settle;

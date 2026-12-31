@@ -18,14 +18,8 @@
     openOther: {}
   };
 
-  // 투자 계좌의 자세한 수익률은 같은 사이트의 폴리오가 맡는다.
-  // 가계부에는 둘이 함께 보는 공동 계좌와, 폴리오에 없는 계좌만 남긴다.
-  // 폴리오에 있는 계좌는 두 곳의 이름을 똑같이 맞춰 두었고, 아직 없는 계좌만 이름 앞에 사람 이름이 붙어 있다
+  // 투자 계좌의 종목과 날마다의 수익률은 같은 사이트의 폴리오가 맡는다
   var FOLIO = '../stock-note/';
-  function homeAccounts(d) {
-    var names = (d.users || []).map(function (u) { return u.name; }).filter(function (n) { return n && n !== '공동'; });
-    return ((d.invest && d.invest.accounts) || []).filter(function (a) { return a.owner === '공동' || names.some(function (n) { return a.name.indexOf(n + ' ') === 0; }); });
-  }
 
   /* ---------- 저장 ---------- */
   function load(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } }
@@ -375,7 +369,7 @@
     var debtTotal = kpi['부채'] ? kpi['부채'].value : (d.debts ? d.debts.total : 0);
 
     var sav = (d.savings || []).map(function (a) { return item(a.name, [a.owner, a.kind, a.rate ? '금리 ' + pct(a.rate, 2) : ''].filter(Boolean).join(' · '), won(a.balance)); }).join('');
-    var inv = homeAccounts(d).map(function (a) { return item(a.name, [a.owner, a.rate != null ? '수익률 ' + (a.rate >= 0 ? '+' : '') + pct(a.rate, 1) : '', a.asOf ? a.asOf.slice(5).replace('-', '/') + ' 평가' : ''].filter(Boolean).join(' · '), won(a.value)); }).join('');
+    var inv = (d.invest.accounts || []).map(function (a) { return item(a.name, [a.owner, a.rate != null ? '수익률 ' + (a.rate >= 0 ? '+' : '') + pct(a.rate, 1) : '', a.asOf ? a.asOf.slice(5).replace('-', '/') + ' 평가' : ''].filter(Boolean).join(' · '), won(a.value)); }).join('');
     var ik = d.invest.kpi || {};
     var debts = (d.debts.items || []).map(function (x) { return item(x.name, [x.owner, x.kind].filter(Boolean).join(' · '), won(x.balance != null ? x.balance : x.principal)); }).join('');
 
@@ -689,7 +683,7 @@
     history.replaceState(null, '', location.pathname + '#home');
   })();
 
-  if (window.PC) PC.init({ FOLIO: FOLIO, homeAccounts: homeAccounts, state: state, esc: esc, man: man, josa: josa, ymLabel: ymLabel, render: render, num: function (v) { return typeof v === 'number' ? v : Number(String(v || 0).replace(/[^0-9.-]/g, '')) || 0; }, isAdmin: function () { return !!(window.Admin && Admin.isAdmin()); } });
+  if (window.PC) PC.init({ FOLIO: FOLIO, state: state, esc: esc, man: man, josa: josa, ymLabel: ymLabel, render: render, num: function (v) { return typeof v === 'number' ? v : Number(String(v || 0).replace(/[^0-9.-]/g, '')) || 0; }, isAdmin: function () { return !!(window.Admin && Admin.isAdmin()); } });
   if (window.Admin) Admin.init({ conf: function () { return state.conf; }, render: render, refresh: refresh, esc: esc, closeSetup: function () { setupOpen = false; } });
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(function () {});
   render();
