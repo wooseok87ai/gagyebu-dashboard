@@ -139,7 +139,7 @@
       n++; pull(k); sync(k);
     });
   }
-  function shown(k) { return lastView === k && !!document.querySelector('#app [data-sync="mark"]'); }
+  function shown(k) { return lastView === k && !!document.querySelector('#app .adm-head'); }
   // 내용이 그대로면 표는 두고 확인 표시와 버튼만 바꿈 (적던 글자나 펼친 목록이 사라지지 않게)
   function sync(k) {
     if (!shown(k)) return;
