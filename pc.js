@@ -252,7 +252,9 @@
     var admin = H.isAdmin();
     if (last) {
       var lym = last.slice(0, 7);
-      if (lym < curYm) items.push(['warn', Number(curYm.slice(5)) + '월 가계부를 아직 안 올렸어요', '마지막 내역: ' + Number(last.slice(5, 7)) + '월 ' + Number(last.slice(8)) + '일', admin ? ['#upload', '가계부 올리기'] : null]);
+      // 25일 전에는 지난달까지 들어 있으면 된 것으로 봄
+      var dm = now.getDate() >= 25 ? now : new Date(now.getFullYear(), now.getMonth(), 0), dueYm = dm.getFullYear() + '-' + ('0' + (dm.getMonth() + 1)).slice(-2);
+      if (lym < dueYm) items.push(['warn', Number(dueYm.slice(5)) + '월 가계부를 아직 안 올렸어요', '마지막 내역: ' + Number(last.slice(5, 7)) + '월 ' + Number(last.slice(8)) + '일', admin ? ['#upload', '가계부 올리기'] : null]);
       else items.push(['ok', '가계부는 ' + Number(last.slice(5, 7)) + '월 ' + Number(last.slice(8)) + '일까지 들어 있어요', '', admin ? ['#upload', '더 올리기'] : null]);
     }
     // 지난달 말 평가액
@@ -260,16 +262,17 @@
     var acc = (d.invest && d.invest.accounts) || [];
     if (acc.length) {
       var miss = acc.filter(function (a) { return !a.asOf || a.asOf < peS.slice(0, 7) + '-01'; });
-      if (miss.length) items.push(['warn', (pe.getMonth() + 1) + '월 말 평가액이 ' + acc.length + '개 중 ' + miss.length + '개 비어 있어요', miss.map(function (a) { return a.name; }).join(' · '), null]);
+      if (miss.length) items.push(['warn', (pe.getMonth() + 1) + '월 말 평가액이 ' + acc.length + '개 중 ' + miss.length + '개 비어 있어요', miss.map(function (a) { return a.name; }).join(' · '), admin ? ['#vals', '적으러 가기'] : null]);
       else items.push(['ok', (pe.getMonth() + 1) + '월 말 평가액이 모두 들어 있어요', '', null]);
     }
     var st = d.settle;
     if (st && st.people && st.people.length) {
       var tot = st.people.filter(function (p) { return p.name === '합계'; })[0];
       var done = tot && tot.toSave > 0 ? tot.sent >= tot.toSave - 1 : true;
-      items.push([done ? 'ok' : 'warn', H.ymLabel(st.month) + ' 정산 ' + (done ? '끝' : '남았어요'), st.summary || '', null]);
+      items.push([done ? 'ok' : 'warn', H.ymLabel(st.month) + ' 정산 ' + (done ? '끝' : '남았어요'), st.summary || '', admin && !done ? ['#settle', '정산하기'] : null]);
     }
-    if (d.fixed && d.fixed.pending) items.push(['info', '고정 내역 ' + d.fixed.pending + '건이 들어갈 예정이에요', '가계부를 올릴 때 같이 들어가요', null]);
+    if (d.fixed && d.fixed.pending) items.push(['info', '고정 내역 ' + d.fixed.pending + '건이 들어갈 예정이에요', '가계부를 올릴 때 같이 들어가요', admin ? ['#fixed', '보기'] : null]);
+    if (Number(d.year) < now.getFullYear()) items.push(['info', '아직 ' + d.year + '년을 보고 있어요', d.year + '년 12월 가계부와 정산을 끝낸 뒤, 시트 설정 탭의 조회 연도를 ' + now.getFullYear() + '로 바꿔요', null]);
     return h2('할 일', Number(curYm.slice(5)) + '월 기준') + items.map(function (x) {
       return '<div class="todo"><span class="mark ' + x[0] + '">' + (x[0] === 'warn' ? '!' : x[0] === 'ok' ? '✓' : '·') + '</span><div><b>' + esc(x[1]) + '</b>' + (x[2] ? '<span>' + esc(x[2]) + '</span>' : '') + '</div>' +
         (x[3] ? '<a href="' + x[3][0] + '">' + esc(x[3][1]) + '</a>' : '') + '</div>';

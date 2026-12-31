@@ -307,6 +307,8 @@
     return '<select class="chip" data-adm="' + act + '" aria-label="달 고르기">' + (list || []).map(function (m) { return '<option value="' + esc(m) + '"' + (m === cur ? ' selected' : '') + '>' + esc(ymText(m)) + '</option>'; }).join('') + '</select>';
   }
   function banner(t, kind) { return t ? '<div class="banner' + (kind ? ' ' + kind : '') + '" role="' + (kind ? 'status' : 'alert') + '">' + esc(t) + '</div>' : ''; }
+  // 처음 불러오기에 실패하면 화면을 새로 열지 않고 다시 불러올 수 있게
+  function again(t, k) { return t ? '<div class="banner" role="alert">' + esc(t) + ' <button class="linkbtn" data-adm="again" data-k="' + k + '">다시 불러오기</button></div>' : '<div class="skeleton" style="height:240px"></div>'; }
   function sgnMan(n) { return (n > 0 ? '+' : '') + man(n); }
 
   // ---------- 월말 평가액 ----------
@@ -390,7 +392,7 @@
     if (!V.data && !V.busy && !V.err) loadVals('');
     var d = V.data;
     var top = head('월말 평가액', '투자·연금·부동산 계좌의 그달 말 평가액이에요. 폴리오에 있는 계좌는 자동으로 채우고, 나머지만 직접 적어요.', 0);
-    if (!d) return top + banner(V.err) + (V.err ? '' : '<div class="skeleton" style="height:240px"></div>');
+    if (!d) return top + again(V.err, 'vals');
     var F0 = fo(), cols = F0.linked ? 7 : 6;
     var its = vItems();
     var autoRows = its.filter(function (it) { return F0.linked && fMap(it); }), manRows = its.filter(function (it) { return !(F0.linked && fMap(it)); });
@@ -438,7 +440,7 @@
     if (!T.data && !T.busy && !T.err) loadSettle();
     var d = T.data;
     var top = head('정산', '둘의 그달 잉여금을 보고, 채워 주기 이체와 추가저축을 가계부에 넣어요. 시트의 정산 체크박스와 같은 일을 해요.', 0);
-    if (!d) return top + banner(T.err) + (T.err ? '' : '<div class="skeleton" style="height:240px"></div>');
+    if (!d) return top + again(T.err, 'settle');
     var m = tMonth() || { month: T.month, surplus: [0, 0], send: 0, sent: 0, rows: [], notes: ['이 달 정산 숫자가 없어요'], detail: null, msg: '' };
     var sgn = function (v) { return v ? '<span class="' + (v > 0 ? 'up' : 'down') + '">' + (v > 0 ? '+' : '') + comma(v) + '</span>' : '-'; };
     var ppl;
@@ -532,7 +534,7 @@
     if (!F.data && !F.busy && !F.err) loadFixed('');
     var d = F.data;
     var top = head('고정 내역', '매달 같은 날 나가는 관리비·통신비·용돈·적금 같은 줄이에요. 새 적금도 여기에 저축/투자 줄로 추가하면 매달 들어가요.', 0);
-    if (!d) return top + banner(F.err) + (F.err ? '' : '<div class="skeleton" style="height:240px"></div>');
+    if (!d) return top + again(F.err, 'fixed');
     var o = d.options || {}, cats = o.cats || {}, acc = o.accounts || [], links = (o.dues || []).concat(o.debts || []);
     var body = fRows().map(function (x) {
       var del = !!F.del[x.key], t = fv(x, 't'), hasCat = t === '지출' || t === '수입';
@@ -625,7 +627,7 @@
     else if (a === 'fin') {
       var e = (F.edit[k] = F.edit[k] || {});
       e[f] = f === 'use' ? t.checked : t.value;
-      if (f === 't') { e.c = ''; e.s = ''; if (e.t !== '지출') e.p = ''; }
+      if (f === 't') clearHidden(e, t.value);
       if (f === 'c') {
         var x = fRows().filter(function (y) { return y.key === k; })[0];
         var cl = ((F.data.options.cats || {})[fv(x, 't')] || []).filter(function (c) { return c.name === t.value; })[0];
@@ -637,6 +639,8 @@
     else return false;
     return true;
   }
+  // 구분을 바꾸면 새 구분에서 안 보이는 칸은 비움 (남아 있으면 계좌 잔액이 틀어져요)
+  function clearHidden(e, type) { e.c = ''; e.s = ''; if (type !== '지출') e.p = ''; else e.i = ''; if (type === '수입') e.o = ''; }
   function confirmLose() { return window.confirm('저장하지 않은 고정 내역 변경이 있어요. 버리고 다른 달로 갈까요?'); }
 
   /* ======================= 3단계: 가계부 내역 · 계좌·자산 ======================= */
@@ -711,7 +715,7 @@
   function viewLedger() {
     if (!L.data && !L.busy && !L.err) loadLedger();
     var top = head('가계부 내역', '시트의 가계부 기록을 달별로 보고, 잘못 들어간 줄을 고치거나 지워요.', 0);
-    if (!L.data) return top + banner(L.err) + (L.err ? '' : '<div class="skeleton" style="height:240px"></div>');
+    if (!L.data) return top + again(L.err, 'ledger');
     var all = lShown(), shown = all.slice(0, L.limit);
     var sum = { '수입': 0, '지출': 0, '저축/투자': 0 }; all.forEach(function (o) { if (o.t in sum) sum[o.t] += numIn(o.a) || 0; });
     var types = ['', '지출', '수입', '저축/투자', '이체', '부채상환'];
@@ -783,7 +787,7 @@
   function viewAccounts() {
     if (!A.data && !A.busy && !A.err) loadAccounts();
     var top = head('계좌·자산', "시트 설정 탭의 계좌 표예요. 새 예적금이나 투자 계좌를 여기서 추가하면 가계부·고정 내역 목록에 바로 나와요.", 0);
-    if (!A.data) return top + banner(A.err) + (A.err ? '' : '<div class="skeleton" style="height:240px"></div>');
+    if (!A.data) return top + again(A.err, 'accounts');
     var d = A.data, order = d.groups;
     var rows = order.map(function (g) {
       var list = d.items.filter(function (x) { return x.group === g; });
@@ -811,7 +815,7 @@
     if ((f.mkFixed && !f.hasOne || f.hasOne && f.fuse) && !(numIn(f.monthly) > 0)) { A.formErr = '매달 넣으려면 월 납입액을 적어 주세요'; host.render(); return; }
     if ((f.mkFixed || f.hasOne) && !f.ffrom) { A.formErr = '매달 돈이 나갈 계좌를 골라 주세요'; host.render(); return; }
     if ((f.from && !/^\d{4}-\d{2}-\d{2}$/.test(f.from)) || (f.to && !/^\d{4}-\d{2}-\d{2}$/.test(f.to))) { A.formErr = '가입일·만기일은 2026-12-31 모양으로 적어 주세요'; host.render(); return; }
-    var body = { r: f.r || 0, orig: f.orig, name: f.name, kind: f.kind, group: f.group, owner: f.owner, bank: f.bank, rate: f.rate === '' ? null : numIn(f.rate), from: f.from, to: f.to, monthly: numIn(f.monthly) };
+    var body = { r: f.r || 0, orig: f.orig, name: f.name, kind: f.kind, group: f.group, owner: f.owner, bank: f.bank, rate: numIn(f.rate) == null ? null : numIn(f.rate) / 100, from: f.from, to: f.to, monthly: numIn(f.monthly) };
     if (f.mkFixed && !f.hasOne) body.fixed = { day: numIn(f.fday), from: f.ffrom };
     if (f.hasOne) {
       var dd = numIn(f.fday);
@@ -858,7 +862,7 @@
     else if (a === 'lin') {
       var e = (L.edit[k] = L.edit[k] || {});
       e[f] = t.value;
-      if (f === 't') { e.c = ''; e.s = ''; }
+      if (f === 't') clearHidden(e, t.value);
       if (f === 'c') {
         var o = (L.rows || []).filter(function (y) { return String(y.r) === k; })[0];
         var cl = ((L.data.options.cats || {})[lv(o, 't')] || []).filter(function (c) { return c.name === t.value; })[0];
@@ -890,7 +894,8 @@
     }
     else if (a === 'insert') doInsert();
     else if (a === 'todash') { S.done = null; location.hash = '#home'; host.refresh(true); }
-    else if (a === 'histreload') { S.hist = null; host.render(); }
+    else if (a === 'again') { var o = { vals: V, settle: T, fixed: F, ledger: L, accounts: A }[t.getAttribute('data-k')]; if (o) o.err = ''; host.render(); }
+    else if (a === 'histreload') { S.hist = null; S.histErr = ''; host.render(); }
     else if (a === 'undo') {
       var id = t.getAttribute('data-id');
       if (S.undoAsk !== id) { S.undoAsk = id; host.render(); setTimeout(function () { if (S.undoAsk === id) { S.undoAsk = ''; host.render(); } }, 5000); return; }
