@@ -1,4 +1,4 @@
-/* 뿡이네 한눈에 · PC 관리 모드 (1단계: 가계부 올리기 · 올리기 기록 · 되돌리기)
+/* 뿡이네 한눈에 · PC 관리 모드 (1단계: 가계부 올리기 · 올리기 기록 · 되돌리기 / 2단계: 월말 평가액 · 정산 · 고정 내역)
    관리자 키가 이 PC에 저장되어 있고 화면이 넓을 때만 켜져요. 휴대폰은 지금처럼 보기만 해요. */
 (function () {
   'use strict';
@@ -123,7 +123,8 @@
   /* ---------- 화면: 왼쪽 메뉴 ---------- */
   var MENU = [
     ['home', '대시보드'], ['upload', '가계부 올리기'], ['history', '올리기 기록'],
-    [null, '가계부 내역', '2단계'], [null, '월말 평가액', '2단계'], [null, '정산', '2단계'], [null, '고정 내역', '2단계'], [null, '계좌·자산', '3단계'],
+    ['vals', '월말 평가액'], ['settle', '정산'], ['fixed', '고정 내역'],
+    [null, '가계부 내역', '3단계'], [null, '계좌·자산', '3단계'],
     ['admin', '설정']
   ];
   var DASH = [['home', '한눈에'], ['flow', '소비 분석'], ['wealth', '자산·투자'], ['split', '정산·회비']];
@@ -214,7 +215,7 @@
         '<td class="num"' + (st.k === 'skip' ? ' style="text-decoration:line-through;color:#9CA3AF"' : '') + '>' + (o.a === '' || o.a == null ? '' : comma(o.a)) + '</td>' +
         '<td' + strike + '>' + payCell + '</td><td>' + lCell + '</td><td class="why ' + cls + '">' + esc(st.why) + '</td></tr>';
     }).join('');
-    var table = '<div class="tbl-wrap"><table class="tbl"><thead><tr><th class="ck"></th><th>상태</th><th>날짜</th><th>구분</th><th>대분류</th><th>소분류</th><th>내용</th><th class="num">금액</th><th>결제수단·계좌</th><th>연결</th><th>메모</th></tr></thead><tbody>' +
+    var table = '<div class="tbl-wrap"><table class="tbl"><thead><tr><th class="ck"></th><th>상태</th><th>날짜</th><th>구분</th><th>분류</th><th>내용</th><th class="num">금액</th><th>결제수단·계좌</th><th>연결</th><th>메모</th></tr></thead><tbody>' +
       (body || '<tr><td colspan="11" class="empty">이 조건에 맞는 줄이 없어요</td></tr>') + '</tbody></table></div>';
 
     var canGo = c.flag === 0 && total > 0 && !S.busy;
@@ -286,12 +287,277 @@
   function view(route) {
     if (route === 'upload') return viewUpload();
     if (route === 'history') return viewHistory();
+    if (route === 'vals') return viewVals();
+    if (route === 'settle') return viewSettle();
+    if (route === 'fixed') return viewFixed();
     return viewAdmin();
   }
+
+
+  /* ======================= 2단계: 월말 평가액 · 정산 · 고정 내역 ======================= */
+  var V = { month: '', data: null, busy: '', err: '', msg: '', edit: {} };
+  var T = { month: '', data: null, busy: '', err: '', done: null };
+  var F = { month: '', data: null, busy: '', err: '', msg: '', edit: {}, del: {}, seq: 0, done: null, delAsk: '' };
+  var GC = { '부동산': '#BDB3A2', '연금': '#8A84B8', '투자': '#5E929B', '현금/예적금': '#CFAE76', '단기자산': '#A3AEBC' };
+  function numIn(v) { if (v === '' || v == null) return null; var n = Number(String(v).replace(/[^0-9.-]/g, '')); return isNaN(n) ? null : n; }
+  function ymText(ym) { var m = String(ym || '').match(/^(\d{4})-(\d{2})/); return m ? m[1] + '년 ' + Number(m[2]) + '월' : ym; }
+  function md(d) { return d ? Number(d.slice(5, 7)) + '/' + Number(d.slice(8, 10)) : ''; }
+  function monthSel(act, list, cur) {
+    return '<select class="chip" data-adm="' + act + '" aria-label="달 고르기">' + (list || []).map(function (m) { return '<option value="' + esc(m) + '"' + (m === cur ? ' selected' : '') + '>' + esc(ymText(m)) + '</option>'; }).join('') + '</select>';
+  }
+  function banner(t, kind) { return t ? '<div class="banner' + (kind ? ' ' + kind : '') + '" role="' + (kind ? 'status' : 'alert') + '">' + esc(t) + '</div>' : ''; }
+  function sgnMan(n) { return (n > 0 ? '+' : '') + man(n); }
+
+  // ---------- 월말 평가액 ----------
+  function loadVals(month) {
+    V.busy = '불러오는 중'; V.err = ''; host.render();
+    api('vals', month ? { month: month } : {}).then(function (d) { V.data = d; V.month = d.month; V.edit = {}; })
+      .catch(function (e) { V.err = '평가액을 받지 못했어요 (' + e.message + ')'; })
+      .then(function () { V.busy = ''; host.render(); });
+  }
+  function vVal(it, f) { var e = V.edit[it.acct]; if (e && f in e) return e[f]; return it.cur ? (f === 'v' ? it.cur.v : it.cur.memo) : ''; }
+  function vChanged() {
+    return (V.data ? V.data.items : []).filter(function (it) {
+      var e = V.edit[it.acct]; if (!e) return false;
+      var v0 = it.cur ? it.cur.v : null, m0 = it.cur ? it.cur.memo : '';
+      return ('v' in e && numIn(e.v) !== v0) || ('memo' in e && e.memo !== m0);
+    });
+  }
+  function vFoot() {
+    var items = V.data ? V.data.items : [], ch = vChanged();
+    var filled = items.filter(function (it) { return numIn(vVal(it, 'v')) != null; }).length;
+    return '<div><b>' + esc(ymText(V.month)) + ' 말 평가액 ' + filled + ' / ' + items.length + '개</b><span>' + (ch.length ? '바뀐 계좌 ' + ch.length + '개, 저장하면 투자금 관리 탭 평가액 기록에 들어가요' : '칸에 금액을 적으면 저장 버튼이 켜져요') + '</span></div>' +
+      '<div class="foot-btns"><button class="btn sm" data-adm="vsave"' + (!ch.length || V.busy ? ' disabled' : '') + '>' + (V.busy === '저장' ? '저장하는 중…' : '저장') + '</button></div>';
+  }
+  function viewVals() {
+    if (!V.data && !V.busy && !V.err) loadVals('');
+    var d = V.data;
+    var top = head('월말 평가액', '투자·연금·부동산 계좌의 그달 말 평가액을 적어요. 대시보드의 투자 수익과 자산 그래프가 이 값을 써요.', 0);
+    if (!d) return top + banner(V.err) + (V.err ? '' : '<div class="skeleton" style="height:240px"></div>');
+    var rows = d.items.map(function (it) {
+      var v = vVal(it, 'v'), n = numIn(v), pv = it.prev ? it.prev.v : null;
+      var diff = n != null && pv != null ? n - pv : null;
+      return '<tr><td><span class="dot" style="background:' + (GC[it.group] || '#C9CDD3') + '"></span>' + esc(it.acct) + ' <span class="muted">' + esc(it.owner) + '</span></td>' +
+        '<td>' + esc(it.group) + '</td>' +
+        '<td class="num">' + (it.prev ? comma(it.prev.v) + ' <span class="muted">' + esc(md(it.prev.d)) + '</span>' : '<span class="muted">없음</span>') + '</td>' +
+        '<td class="num"><input class="cell-in num" inputmode="numeric" data-adm="vin" data-k="' + esc(it.acct) + '" data-f="v" value="' + esc(n != null ? comma(n) : '') + '" placeholder="' + esc(pv != null ? comma(pv) : '금액') + '" aria-label="' + esc(it.acct) + ' 평가액"></td>' +
+        '<td class="num" id="vdiff-' + esc(it.acct.replace(/\s/g, '_')) + '">' + (diff == null ? '' : '<span class="' + (diff > 0 ? 'up' : diff < 0 ? 'down' : '') + '">' + esc(sgnMan(diff)) + '</span>') + '</td>' +
+        '<td><input class="cell-in" data-adm="vin" data-k="' + esc(it.acct) + '" data-f="memo" value="' + esc(vVal(it, 'memo')) + '" placeholder="메모" aria-label="' + esc(it.acct) + ' 메모"></td></tr>';
+    }).join('');
+    return top +
+      '<div class="adm-bar"><div class="row" style="gap:10px;align-items:center">' + monthSel('vmonth', d.months, V.month) + '<span class="muted">' + esc(md(d.end)) + ' 기준으로 저장돼요</span></div></div>' +
+      banner(V.err) + banner(V.msg, 'ok') +
+      '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>계좌</th><th>구분</th><th class="num">지난 평가액</th><th class="num">' + esc(ymText(V.month)) + ' 말 평가액</th><th class="num">변화</th><th>메모</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
+      '<p class="note">이미 적은 달을 고르면 그 값이 나와요. 금액을 지우고 저장하면 그달 기록이 지워져요. 원금·납입액은 가계부 내역에서 계산하니 평가액만 적으면 돼요.</p>' +
+      '<div class="adm-foot" id="vfoot">' + vFoot() + '</div><div style="height:80px"></div>';
+  }
+  function saveVals() {
+    var ch = vChanged();
+    if (!ch.length) return;
+    V.busy = '저장'; V.err = ''; V.msg = ''; host.render();
+    api('valsSave', { month: V.month, items: ch.map(function (it) { return { acct: it.acct, v: numIn(vVal(it, 'v')), memo: vVal(it, 'memo') }; }) })
+      .then(function (r) { var c = r.count; V.msg = ymText(V.month) + ' 평가액을 저장했어요 (새로 ' + c.add + ' · 고침 ' + c.change + (c.del ? ' · 지움 ' + c.del : '') + ')'; V.data = null; V.busy = ''; loadVals(V.month); host.refresh(true); })
+      .catch(function (e) { V.err = '저장하지 못했어요: ' + e.message; V.busy = ''; host.render(); });
+  }
+
+  // ---------- 정산 ----------
+  function loadSettle(month) {
+    T.busy = '불러오는 중'; T.err = ''; host.render();
+    api('settle', month ? { month: month } : {}).then(function (d) { T.data = d; T.month = d.month; })
+      .catch(function (e) { T.err = '정산을 받지 못했어요 (' + e.message + ')'; })
+      .then(function () { T.busy = ''; host.render(); });
+  }
+  function viewSettle() {
+    if (!T.data && !T.busy && !T.err) loadSettle('');
+    var d = T.data;
+    var top = head('정산', '둘의 그달 잉여금을 보고, 채워 주기 이체와 추가저축을 가계부에 넣어요. 시트의 정산 체크박스와 같은 일을 해요.', 0);
+    if (!d) return top + banner(T.err) + (T.err ? '' : '<div class="skeleton" style="height:240px"></div>');
+    var cols = [['inc', '수입'], ['exp', '지출'], ['save', '저축·투자'], ['debt', '부채상환'], ['dues', '회비'], ['surplus', '잉여금'], ['fill', '채워 주기'], ['after', '채운 뒤'], ['send', '보낼 추가저축'], ['sent', '이미 보냄']];
+    var ppl = '<div class="tbl-wrap" style="max-height:none"><table class="tbl"><thead><tr><th>사람</th>' + cols.map(function (c) { return '<th class="num">' + esc(c[1]) + '</th>'; }).join('') + '</tr></thead><tbody>' +
+      d.people.map(function (p, i) {
+        return '<tr' + (i === 2 ? ' class="sum"' : '') + '><td><b>' + esc(p.name) + '</b></td>' + cols.map(function (c) {
+          var v = p[c[0]], sg = ['dues', 'surplus', 'fill', 'after'].indexOf(c[0]) >= 0;
+          return '<td class="num' + (sg && v ? (v > 0 ? ' up' : ' down') : '') + '">' + (v ? (sg && v > 0 ? '+' : '') + comma(v) : '-') + '</td>';
+        }).join('') + '</tr>';
+      }).join('') + '</tbody></table></div>';
+    var lines = d.rows.length ? '<div class="tbl-wrap" style="max-height:none"><table class="tbl"><thead><tr><th>날짜</th><th>구분</th><th>내용</th><th class="num">금액</th><th>계좌 (출금 · 입금)</th><th>메모</th></tr></thead><tbody>' +
+      d.rows.map(function (o) { return '<tr><td>' + esc(md(o.d)) + '</td><td>' + esc(o.t) + '</td><td>' + esc(o.n) + '</td><td class="num">' + comma(o.a) + '</td><td>' + esc(o.o) + '</td><td>' + esc(o.i) + '</td><td>' + esc(o.m) + '</td></tr>'; }).join('') +
+      '</tbody></table></div>' : '<p class="note">가계부에 더 넣을 정산 내역이 없어요.</p>';
+    var done = T.done ? '<section class="card donecard"><span class="okmark" aria-hidden="true">✓</span><div><b>' + esc(ymText(T.month)) + ' 정산 ' + T.done.count + '줄을 가계부 기록에 넣었어요</b><span>' + comma(T.done.start) + ' ~ ' + comma(T.done.end) + '행 · 잘못 넣었으면 올리기 기록에서 되돌릴 수 있어요</span></div><div class="foot-btns"><a class="btn ghost sm" href="#history">올리기 기록</a></div></section>' : '';
+    return top +
+      '<div class="adm-bar"><div class="row" style="gap:10px;align-items:center">' + monthSel('tmonth', d.months, T.month) + (d.target ? '<span class="muted">추가저축 계좌: ' + esc(d.target) + '</span>' : '') + '</div></div>' +
+      banner(T.err) + done +
+      '<section class="card"><h2>' + esc(ymText(T.month)) + ' 잉여금</h2>' + ppl + (d.msg ? '<p class="note" style="margin:0">' + esc(d.msg) + '</p>' : '') + '</section>' +
+      '<section class="card"><h2>가계부에 넣을 줄</h2>' + lines + (d.notes.length ? '<p class="note" style="margin:0">' + esc(d.notes.join(' · ')) + '</p>' : '') + '</section>' +
+      '<p class="note">그달 가계부를 다 올린 뒤에 넣어 주세요. 이미 넣은 정산 이체나 추가저축이 있으면 그 줄은 건너뛰어요.</p>' +
+      '<div class="adm-foot"><div><b>' + (d.rows.length ? d.rows.length + '줄을 ' + esc(ymText(T.month)) + ' 말 날짜로 넣어요' : '넣을 줄이 없어요') + '</b><span>정산 탭 숫자는 시트 수식 그대로예요</span></div>' +
+      '<div class="foot-btns"><button class="btn sm" data-adm="tinsert"' + (!d.rows.length || T.busy ? ' disabled' : '') + '>' + (T.busy === '넣기' ? '넣는 중…' : '가계부에 정산 넣기') + '</button></div></div><div style="height:80px"></div>';
+  }
+  function insertSettle() {
+    T.busy = '넣기'; T.err = ''; host.render();
+    api('settleInsert', { month: T.month }).then(function (d) { T.done = d.done; S.hist = null; T.data = null; T.busy = ''; loadSettle(T.month); host.refresh(true); })
+      .catch(function (e) { T.err = '넣지 못했어요: ' + e.message; T.busy = ''; host.render(); });
+  }
+
+  // ---------- 고정 내역 ----------
+  function loadFixed(month) {
+    F.busy = '불러오는 중'; F.err = ''; host.render();
+    api('fixedList', month ? { month: month } : {}).then(function (d) { F.data = d; F.month = d.month; F.edit = {}; F.del = {}; })
+      .catch(function (e) { F.err = '고정 내역을 받지 못했어요 (' + e.message + ')'; })
+      .then(function () { F.busy = ''; host.render(); });
+  }
+  var FX_F = ['use', 'day', 't', 'c', 's', 'n', 'a', 'p', 'o', 'i', 'l', 'm'];
+  function fRows() {
+    var d = F.data, base = d ? d.items.map(function (o) { return { key: String(o.r), o: o }; }) : [];
+    Object.keys(F.edit).filter(function (k) { return k.charAt(0) === 'n'; }).forEach(function (k) { base.push({ key: k, o: { r: 0, use: true, day: 25, t: '지출', c: '', s: '', n: '', a: '', p: '', o: '', i: '', l: '', m: '', status: '' }, fresh: true }); });
+    return base;
+  }
+  function fv(x, f) { var e = F.edit[x.key]; return e && f in e ? e[f] : x.o[f]; }
+  function fChanged() {
+    return fRows().filter(function (x) {
+      if (F.del[x.key]) return !x.fresh;
+      var e = F.edit[x.key]; if (!e) return false;
+      if (x.fresh) return true;
+      return Object.keys(e).some(function (f) { return f === 'a' || f === 'day' ? numIn(e[f]) !== numIn(x.o[f]) : e[f] !== x.o[f]; });
+    });
+  }
+  function fProblem(x) {
+    if (F.del[x.key]) return '';
+    var a = numIn(fv(x, 'a')), day = numIn(fv(x, 'day')), t = fv(x, 't');
+    if (!fv(x, 'n') && !fv(x, 's')) return '내용을 적어 주세요';
+    if (!(a > 0)) return '금액을 적어 주세요';
+    if (!(day >= 1 && day <= 31)) return '날짜(일)를 1~31로';
+    if ((t === '지출' || t === '수입') && !fv(x, 'c')) return '대분류를 골라 주세요';
+    if (t === '지출' && !fv(x, 'p') && !fv(x, 'o')) return '결제수단이나 출금 계좌를 골라 주세요';
+    if ((t === '저축/투자' || t === '이체') && !fv(x, 'i')) return '입금 계좌를 골라 주세요';
+    if (t === '부채상환' && !fv(x, 'l') && !fv(x, 'i')) return '연결에서 갚는 부채를 골라 주세요';
+    return '';
+  }
+  function fSel(x, f, list, ph, dis) {
+    var cur = fv(x, f) || '';
+    var opts = list.slice(); if (cur && opts.indexOf(cur) < 0) opts.unshift(cur);
+    return '<select class="cell-sel plain" data-adm="fin" data-k="' + esc(x.key) + '" data-f="' + f + '"' + (dis ? ' disabled' : '') + '><option value="">' + esc(ph) + '</option>' +
+      opts.map(function (v) { return '<option' + (v === cur ? ' selected' : '') + '>' + esc(v) + '</option>'; }).join('') + '</select>';
+  }
+  function fIn(x, f, ph, cls) {
+    var v = fv(x, f); if (f === 'a' && numIn(v) != null) v = comma(numIn(v));
+    return '<input class="cell-in' + (cls ? ' ' + cls : '') + '" data-adm="fin" data-k="' + esc(x.key) + '" data-f="' + f + '" value="' + esc(v == null ? '' : v) + '" placeholder="' + esc(ph) + '"' + (f === 'a' || f === 'day' ? ' inputmode="numeric"' : '') + '>';
+  }
+  function fFoot() {
+    var ch = fChanged(), bad = ch.filter(function (x) { return fProblem(x); });
+    return '<div><b>' + (ch.length ? '바뀐 줄 ' + ch.length + '개' : '바뀐 줄이 없어요') + '</b><span>' + (bad.length ? '확인할 줄 ' + bad.length + '개: ' + esc(fProblem(bad[0])) : "저장하면 시트 '고정 내역' 탭에 바로 반영돼요") + '</span></div>' +
+      '<div class="foot-btns">' + (ch.length ? '<button class="btn ghost sm" data-adm="freset">바꾼 것 취소</button>' : '') + '<button class="btn sm" data-adm="fsave"' + (!ch.length || bad.length || F.busy ? ' disabled' : '') + '>' + (F.busy === '저장' ? '저장하는 중…' : '저장') + '</button></div>';
+  }
+  function viewFixed() {
+    if (!F.data && !F.busy && !F.err) loadFixed('');
+    var d = F.data;
+    var top = head('고정 내역', '매달 같은 날 나가는 관리비·통신비·용돈·적금 같은 줄이에요. 새 적금도 여기에 저축/투자 줄로 추가하면 매달 들어가요.', 0);
+    if (!d) return top + banner(F.err) + (F.err ? '' : '<div class="skeleton" style="height:240px"></div>');
+    var o = d.options || {}, cats = o.cats || {}, acc = o.accounts || [], links = (o.dues || []).concat(o.debts || []);
+    var body = fRows().map(function (x) {
+      var del = !!F.del[x.key], t = fv(x, 't'), hasCat = t === '지출' || t === '수입';
+      var list = cats[t] || [], cur = (list.filter(function (c) { return c.name === fv(x, 'c'); })[0] || { subs: [] });
+      var prob = fProblem(x), st = x.fresh ? '새 줄' : x.o.status;
+      var stc = st === '추가 예정' ? 'st-auto' : st === '새 줄' ? 'st-flag' : 'st-skip';
+      var askDel = F.delAsk === x.key;
+      return '<tr class="' + (del ? 'st-skip' : prob && F.edit[x.key] ? 'st-flag' : '') + '">' +
+        '<td class="ck"><input type="checkbox" data-adm="fin" data-k="' + esc(x.key) + '" data-f="use"' + (fv(x, 'use') ? ' checked' : '') + (del ? ' disabled' : '') + ' aria-label="사용"></td>' +
+        '<td>' + fIn(x, 'day', '일', 'w-day num') + '</td>' +
+        '<td>' + fSel(x, 't', o.types || ['지출', '수입', '저축/투자', '이체', '부채상환'], '구분', del) + '</td>' +
+        '<td><div class="stack">' + fSel(x, 'c', list.map(function (c) { return c.name; }), hasCat ? '대분류' : '분류 없음', del || !hasCat) + (hasCat ? fSel(x, 's', cur.subs, '소분류', del) : '') + '</div></td>' +
+        '<td>' + fIn(x, 'n', '내용', 'w-name') + '</td>' +
+        '<td class="num">' + fIn(x, 'a', '금액', 'w-amt num') + '</td>' +
+        '<td>' + (t === '지출' ? fSel(x, 'p', o.pay || [], '결제수단', del) : '<span class="muted">-</span>') + '</td>' +
+        '<td><div class="stack">' + (t !== '수입' ? fSel(x, 'o', acc, '출금 계좌', del) : '') + (t !== '지출' ? fSel(x, 'i', acc, '입금 계좌', del) : '') + '</div></td>' +
+        '<td>' + fSel(x, 'l', links, '연결', del) + '</td>' +
+        '<td>' + fIn(x, 'm', '메모', 'w-memo') + '</td>' +
+        '<td>' + (del ? '<span class="pill st-flag">지울 줄</span>' : st ? '<span class="pill ' + stc + '"' + (x.o.date ? ' title="' + esc(md(x.o.date)) + '"' : '') + '>' + esc(st) + '</span>' : '') + '</td>' +
+        '<td>' + (del ? '<button class="btn ghost sm" data-adm="fundel" data-k="' + esc(x.key) + '">살리기</button>' : '<button class="btn ghost sm' + (askDel ? ' danger' : '') + '" data-adm="fdel" data-k="' + esc(x.key) + '" aria-label="이 줄 지우기">' + (askDel ? '한 번 더' : '지우기') + '</button>') + '</td></tr>';
+    }).join('');
+    var done = F.done ? '<section class="card donecard"><span class="okmark" aria-hidden="true">✓</span><div><b>고정 내역 ' + F.done.count + '줄을 가계부 기록에 넣었어요</b><span>' + comma(F.done.start) + ' ~ ' + comma(F.done.end) + '행 · 잘못 넣었으면 올리기 기록에서 되돌릴 수 있어요</span></div><div class="foot-btns"><a class="btn ghost sm" href="#history">올리기 기록</a></div></section>' : '';
+    var pend = d.pending, dirty = fChanged().length;
+    return top +
+      '<div class="adm-bar"><div class="row" style="gap:10px;align-items:center"><span class="muted">적용 월</span>' + monthSel('fmonth', d.months, F.month) +
+      '<span class="muted">추가 예정 ' + pend + '건</span></div>' +
+      '<div class="row" style="gap:8px"><button class="btn ghost sm" data-adm="fadd">+ 새 줄</button>' +
+      '<button class="btn ghost sm" data-adm="finsert"' + (!pend || dirty || F.busy ? ' disabled' : '') + ' title="' + (dirty ? '먼저 저장해 주세요' : '') + '">' + (F.busy === '넣기' ? '넣는 중…' : '추가 예정 ' + pend + '건 지금 가계부에 넣기') + '</button></div></div>' +
+      banner(F.err) + banner(F.msg, 'ok') + done +
+      '<div class="tbl-wrap"><table class="tbl fx"><thead><tr><th class="ck">사용</th><th>일</th><th>구분</th><th>분류</th><th>내용</th><th class="num">금액</th><th>결제수단</th><th>계좌 (출금 · 입금)</th><th>연결</th><th>메모</th><th>상태</th><th></th></tr></thead><tbody>' +
+      (body || '<tr><td class="empty" colspan="12">고정 내역이 없어요. + 새 줄로 추가해 주세요.</td></tr>') + '</tbody></table></div>' +
+      '<p class="note">\'사용\'을 켠 줄은 가계부를 올릴 때 그달 날짜로 함께 들어가요. 가계부에 같은 금액·내용이 이미 있으면 \'이미 입력됨\'으로 바뀌고 건너뛰어요. 새 적금은 구분을 저축/투자로, 출금 계좌는 급여통장, 입금 계좌는 그 적금 계좌로 해 주세요. 적금 계좌가 목록에 없으면 먼저 시트 설정 탭 계좌 표에 추가해 주세요.</p>' +
+      '<div class="adm-foot" id="ffoot">' + fFoot() + '</div><div style="height:80px"></div>';
+  }
+  function saveFixed() {
+    var ch = fChanged();
+    var rows = ch.map(function (x) {
+      if (F.del[x.key]) return { r: x.o.r, del: true };
+      var o = { r: x.o.r };
+      FX_F.forEach(function (f) { var v = fv(x, f); o[f] = f === 'a' || f === 'day' ? numIn(v) : v; });
+      return o;
+    });
+    F.busy = '저장'; F.err = ''; F.msg = ''; F.done = null; host.render();
+    api('fixedSave', { month: F.month, rows: rows }).then(function (d) {
+      var c = d.count; F.data = d; F.edit = {}; F.del = {};
+      F.msg = '고정 내역을 저장했어요 (새로 ' + c.add + ' · 고침 ' + c.change + (c.del ? ' · 지움 ' + c.del : '') + ')';
+    }).catch(function (e) { F.err = '저장하지 못했어요: ' + e.message; })
+      .then(function () { F.busy = ''; host.render(); });
+  }
+  function insertFixed() {
+    F.busy = '넣기'; F.err = ''; F.msg = ''; host.render();
+    api('fixedInsert', { month: F.month }).then(function (d) { F.data = d; F.done = d.done; F.edit = {}; F.del = {}; S.hist = null; host.refresh(true); })
+      .catch(function (e) { F.err = '넣지 못했어요: ' + e.message; })
+      .then(function () { F.busy = ''; host.render(); });
+  }
+  function click2(a, t) {
+    var k = t.getAttribute('data-k');
+    if (a === 'vsave') saveVals();
+    else if (a === 'tinsert') insertSettle();
+    else if (a === 'fsave') saveFixed();
+    else if (a === 'finsert') insertFixed();
+    else if (a === 'freset') { F.edit = {}; F.del = {}; host.render(); }
+    else if (a === 'fadd') { F.seq++; F.edit['n' + F.seq] = {}; F.msg = ''; host.render(); setTimeout(function () { var w = document.querySelector('.tbl.fx tbody tr:last-child input[data-f="n"]'); if (w) { w.focus(); w.scrollIntoView({ block: 'center' }); } }, 0); }
+    else if (a === 'fdel') {
+      if (k.charAt(0) === 'n') { delete F.edit[k]; host.render(); return true; }
+      if (F.delAsk !== k) { F.delAsk = k; host.render(); setTimeout(function () { if (F.delAsk === k) { F.delAsk = ''; host.render(); } }, 4000); return true; }
+      F.delAsk = ''; F.del[k] = true; host.render();
+    }
+    else if (a === 'fundel') { delete F.del[k]; host.render(); }
+    else return false;
+    return true;
+  }
+  function change2(a, t) {
+    var k = t.getAttribute('data-k'), f = t.getAttribute('data-f');
+    if (a === 'vmonth') { V.msg = ''; loadVals(t.value); }
+    else if (a === 'tmonth') { T.done = null; loadSettle(t.value); }
+    else if (a === 'fmonth') { if (fChanged().length && !confirmLose()) { t.value = F.month; return true; } F.done = null; F.msg = ''; loadFixed(t.value); }
+    else if (a === 'vin') {
+      (V.edit[k] = V.edit[k] || {})[f] = t.value;
+      if (f === 'v') { var n = numIn(t.value); t.value = n != null ? comma(n) : ''; }
+      var it = V.data.items.filter(function (x) { return x.acct === k; })[0], cell = document.getElementById('vdiff-' + k.replace(/\s/g, '_'));
+      if (it && cell) { var n2 = numIn(vVal(it, 'v')), pv = it.prev ? it.prev.v : null, df = n2 != null && pv != null ? n2 - pv : null; cell.innerHTML = df == null ? '' : '<span class="' + (df > 0 ? 'up' : df < 0 ? 'down' : '') + '">' + esc(sgnMan(df)) + '</span>'; }
+      var ft = document.getElementById('vfoot'); if (ft) ft.innerHTML = vFoot();
+    }
+    else if (a === 'fin') {
+      var e = (F.edit[k] = F.edit[k] || {});
+      e[f] = f === 'use' ? t.checked : t.value;
+      if (f === 't') { e.c = ''; e.s = ''; if (e.t !== '지출') e.p = ''; }
+      if (f === 'c') {
+        var x = fRows().filter(function (y) { return y.key === k; })[0];
+        var cl = ((F.data.options.cats || {})[fv(x, 't')] || []).filter(function (c) { return c.name === t.value; })[0];
+        e.s = cl && cl.subs.length === 1 ? cl.subs[0] : '';
+      }
+      if (t.tagName === 'SELECT' || f === 'use') host.render();
+      else { if (f === 'a') { var na = numIn(t.value); t.value = na != null ? comma(na) : ''; } var ff = document.getElementById('ffoot'); if (ff) ff.innerHTML = fFoot(); }
+    }
+    else return false;
+    return true;
+  }
+  function confirmLose() { return window.confirm('저장하지 않은 고정 내역 변경이 있어요. 버리고 다른 달로 갈까요?'); }
 
   /* ---------- 동작 ---------- */
   function click(t) {
     var a = t.getAttribute('data-adm');
+    if (click2(a, t)) return true;
     if (a === 'filter') { var k = t.getAttribute('data-k'); S.filter = S.filter === k && k !== 'all' ? 'all' : k; host.render(); }
     else if (a === 'cancel') {
       if (S.busy) return;
@@ -339,6 +605,7 @@
   }
   function change(t) {
     var a = t.getAttribute('data-adm');
+    if (change2(a, t)) return true;
     if (a === 'file') { readFile(t.files && t.files[0]); t.value = ''; }
     else if (a === 'edit') {
       var r = t.getAttribute('data-r'), f = t.getAttribute('data-f');
@@ -376,6 +643,6 @@
   window.Admin = {
     init: function (h) { host = h; },
     on: on, wide: wide, isAdmin: isAdmin, side: side, view: view, click: click, change: change, keyCard: keyCard,
-    routes: ['upload', 'history', 'admin']
+    routes: ['upload', 'history', 'vals', 'settle', 'fixed', 'admin']
   };
 })();

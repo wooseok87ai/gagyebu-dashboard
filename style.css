@@ -232,3 +232,35 @@ main.wide .lc .tip{white-space:normal;max-width:360px}
 main.wide .lc .tip{flex-direction:column;align-items:flex-start;gap:2px}
 
 /* 늘어남(+) = 빨강, 줄어듦(−)·부채 = 파랑 */
+/* PC 관리 2단계 */
+.banner.ok{background:#ECFDF3;border-color:#BBE5C8;color:#166534}
+.tbl tr.sum td{font-weight:700;border-top:1px solid #E5E7EB}
+.tbl .dot{display:inline-block;width:8px;height:8px;border-radius:2px;margin:0 8px 1px 0;vertical-align:middle}
+.cell-in{height:30px;border:1px solid #D1D5DB;border-radius:8px;background:#FFFFFF;font-family:inherit;font-size:12px;padding:0 8px;width:150px;color:#1F2328}
+.cell-in.num{text-align:right;width:130px;font-variant-numeric:tabular-nums}
+.cell-in:focus,.cell-sel:focus{outline:2px solid #1F2328;outline-offset:-1px;border-color:transparent}
+.cell-sel.plain{border-color:#D1D5DB;max-width:150px}
+.cell-sel:disabled{background:#F3F4F6;color:#9CA3AF}
+.tbl.fx td{padding:5px 4px}
+.tbl.fx .w-day{width:44px}
+.tbl.fx .w-name{width:130px}
+.tbl.fx .w-amt{width:96px}
+.tbl.fx .w-memo{width:100px}
+.tbl.fx .btn.sm{height:30px;padding:0 10px;font-size:12px}
+.tbl.fx .cell-sel.plain{max-width:112px}
+.tbl.fx .w-name{width:110px}
+.tbl.fx .w-memo{width:84px}
+.tbl.fx .w-amt{width:86px}
+.tbl.fx .stack{display:flex;flex-direction:column;gap:4px}
+.tbl.fx td{vertical-align:top}
+.tbl.fx td.ck,.tbl.fx td:last-child{vertical-align:middle}
+.tbl.fx .cell-sel.plain{max-width:none;width:118px}
+.tbl.fx .stack .cell-sel.plain{width:128px}
+.tbl.fx .cell-sel.plain{width:104px;padding:0 4px}
+.tbl.fx .stack .cell-sel.plain{width:116px}
+.tbl.fx td:nth-child(3) .cell-sel.plain{width:92px}
+.tbl.fx td:nth-child(9) .cell-sel.plain{width:92px}
+.tbl.fx .w-name{width:100px}
+.tbl.fx .w-memo{width:72px}
+.tbl.fx .w-amt{width:80px}
+.tbl.fx .w-day{width:38px}

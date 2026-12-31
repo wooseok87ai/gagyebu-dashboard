@@ -1,10 +1,11 @@
 /**
- * 뿡이네 한눈에 · PC 관리 모드 API (1단계: 가계부 올리기 · 되돌리기)
+ * 뿡이네 한눈에 · PC 관리 모드 API (1단계: 가계부 올리기 · 되돌리기 / 2단계: 월말 평가액 · 정산 · 고정 내역)
  * - 대시보드_API.gs 와 같은 Apps Script 프로젝트에 새 파일로 붙여 넣으세요.
  * - 관리자 키: setupAdminKey 함수를 한 번 실행하면 스크립트 속성 ADMIN_KEY 를 만들고 로그에 보여 줘요.
  *   이 키는 우석 PC에만 넣어 주세요. 휴대폰의 보기 키(DASH_KEY)로는 시트를 바꿀 수 없어요.
  * - 시트에 쓰는 곳: '앱 가져오기' B5:I (붙여넣기 칸)와 고친 칸, '가계부 기록' B:L + M(올린 묶음),
- *   '앱 기록' 탭(없으면 새로 만듦). 수식 칸은 건드리지 않아요.
+ *   '앱 기록' 탭(없으면 새로 만듦), '투자금 관리' 평가액 기록 T:W, '고정 내역' B:M 입력 칸.
+ *   '정산'은 화면에서 고른 달을 잠깐 E4(직접 지정)에 넣어 읽고 원래 값으로 되돌려요. 수식 칸은 건드리지 않아요.
  * - 바꾼 뒤에는 배포 > 배포 관리 > 수정 > 새 버전으로 다시 배포해 주세요.
  */
 
@@ -25,7 +26,7 @@ function doPost(e) {
   if (!expected || body.key !== expected) return admOut_({ ok: false, error: 'unauthorized' });
   var lock = LockService.getScriptLock();
   try {
-    if (body.action !== 'ping' && body.action !== 'history') lock.waitLock(30000);
+    if (['ping', 'history', 'vals'].indexOf(body.action) < 0) lock.waitLock(30000);
     var ss = SpreadsheetApp.getActiveSpreadsheet();
     var res;
     switch (body.action) {
@@ -35,6 +36,13 @@ function doPost(e) {
       case 'cancel': admClearImport_(ss); PropertiesService.getScriptProperties().deleteProperty('ADM_PENDING'); res = { ok: true }; break;
       case 'history': res = admHistory_(ss); break;
       case 'undo': res = admUndo_(ss, body); break;
+      case 'vals': res = admVals_(ss, body); break;
+      case 'valsSave': res = admValsSave_(ss, body); break;
+      case 'settle': res = admSettle_(ss, body, false); break;
+      case 'settleInsert': res = admSettle_(ss, body, true); break;
+      case 'fixedList': res = admFixedMonth_(ss, body.month, function () { return admFixedList_(ss); }); break;
+      case 'fixedSave': res = admFixedMonth_(ss, body.month, function () { return admFixedSave_(ss, body); }); break;
+      case 'fixedInsert': res = admFixedMonth_(ss, body.month, function () { return admFixedInsert_(ss); }); break;
       default: res = { ok: false, error: '모르는 요청이에요' };
     }
     return admOut_(res);
@@ -250,26 +258,38 @@ function admInsert_(ss, body) {
   var all = appLines.concat(ref.rows, fixed);
   if (!all.length) return { ok: false, error: '넣을 줄이 없어요' };
 
-  // 3) 가계부 기록 맨 아래에 날짜순으로 + M열에 묶음 표시
-  var lg = ss.getSheetByName(ADM.LEDGER);
-  var start = got.ledgerLast + 1, end = start + all.length - 1;
-  if (end > ADM.L_LAST) return { ok: false, error: '가계부 기록 칸이 부족해요 (' + ADM.L_LAST + '행까지)' };
-  all.sort(function (x, y) { return x[0] - y[0]; });
-  lg.getRange(start, 2, all.length, ADM.L_COLS).setValues(all);
-  lg.getRange(start, ADM.BATCH_COL, all.length, 1).setValues(all.map(function () { return [pend.id]; }));
-  if (lg.getRange(3, ADM.BATCH_COL).getValue() === '') lg.getRange(3, ADM.BATCH_COL).setValue('올린 묶음');
-
-  // 4) 앱 가져오기 비우기 + 기록 남기기
+  // 3) 가계부 기록 맨 아래에 날짜순으로 + M열에 묶음 표시, 앱 가져오기 비우기 + 기록 남기기
+  var skipped = got.rows.length - chosen.length + got.bad.length;
+  var put = admAppend_(ss, all, pend.id, pend.file, appLines.length, ref.rows.length + fixed.length, skipped, got.ledgerLast);
+  if (!put.ok) return put;
+  var start = put.start, end = put.end, sums = put.sums;
   admClearImport_(ss);
   props.deleteProperty('ADM_PENDING');
-  var sums = { '수입': 0, '지출': 0, '저축/투자': 0 };
-  all.forEach(function (l) { if (l[1] in sums) sums[l[1]] += Number(l[5]) || 0; });
-  var skipped = got.rows.length - chosen.length + got.bad.length;
-  var log = admLogSheet_(ss);
-  log.appendRow([pend.id, new Date(), pend.file, appLines.length, ref.rows.length + fixed.length, skipped, start, end, '입력됨', sums['수입'], sums['지출'], sums['저축/투자'], '']);
   admDashCacheClear_();
   return { ok: true, id: pend.id, file: pend.file, start: start, end: end, count: all.length, app: appLines.length, auto: ref.rows.length + fixed.length, skipped: skipped, noAcct: ref.noAcct, sums: sums };
 }
+
+// 가계부 기록 맨 아래에 줄을 날짜순으로 넣고, M열에 묶음 표시 + '앱 기록'에 한 줄 남김 (되돌리기 단위)
+function admAppend_(ss, all, id, file, appN, autoN, skipped, ledgerLast) {
+  var lg = ss.getSheetByName(ADM.LEDGER);
+  if (ledgerLast == null) ledgerLast = admLedgerLast_(ss);
+  var start = ledgerLast + 1, end = start + all.length - 1;
+  if (end > ADM.L_LAST) return { ok: false, error: '가계부 기록 칸이 부족해요 (' + ADM.L_LAST + '행까지)' };
+  all.sort(function (x, y) { return x[0] - y[0]; });
+  lg.getRange(start, 2, all.length, ADM.L_COLS).setValues(all);
+  lg.getRange(start, ADM.BATCH_COL, all.length, 1).setValues(all.map(function () { return [id]; }));
+  if (lg.getRange(3, ADM.BATCH_COL).getValue() === '') lg.getRange(3, ADM.BATCH_COL).setValue('올린 묶음');
+  var sums = { '수입': 0, '지출': 0, '저축/투자': 0 };
+  all.forEach(function (l) { if (l[1] in sums) sums[l[1]] += Number(l[5]) || 0; });
+  admLogSheet_(ss).appendRow([id, new Date(), file, appN, autoN, skipped, start, end, '입력됨', sums['수입'], sums['지출'], sums['저축/투자'], '']);
+  return { ok: true, start: start, end: end, sums: sums };
+}
+function admLedgerLast_(ss) {
+  var v = ss.getSheetByName(ADM.LEDGER).getRange(ADM.L_FIRST, 2, ADM.L_LAST - ADM.L_FIRST + 1, 1).getValues();
+  for (var i = v.length - 1; i >= 0; i--) if (v[i][0] !== '' && v[i][0] != null) return ADM.L_FIRST + i;
+  return ADM.L_FIRST - 1;
+}
+function admBatchId_(ss) { return Utilities.formatDate(new Date(), admTz_(ss), 'yyyyMMdd-HHmmss') + '-' + Math.random().toString(36).slice(2, 5); }
 
 function admLogSheet_(ss) {
   var sh = ss.getSheetByName(ADM.LOG);
@@ -326,4 +346,217 @@ function admUndo_(ss, body) {
   }
   admDashCacheClear_();
   return { ok: true, id: latest.id, cleared: count };
+}
+
+
+/* ======================= 2단계 ======================= */
+var ADM2 = {
+  INV: '투자금 관리', V_FIRST: 10, V_LAST: 2009,   // 평가액 기록 T:W (기준일, 계좌/자산, 평가액, 메모)
+  SETTLE: '정산',
+  TYPES: ['지출', '수입', '저축/투자', '이체', '부채상환']
+};
+function admYm_(s) { var m = String(s || '').match(/^(\d{4})-(\d{2})$/); return m ? { y: +m[1], m: +m[2] } : null; }
+function admMonths_(tz, n, includeNow) {
+  var now = new Date(), out = [];
+  var y = now.getFullYear(), m = now.getMonth() + 1;
+  if (!includeNow) { m--; if (!m) { m = 12; y--; } }
+  for (var i = 0; i < n; i++) { out.push(y + '-' + (m < 10 ? '0' : '') + m); m--; if (!m) { m = 12; y--; } }
+  return out;
+}
+function admNextMonth_() { var d = new Date(), y = d.getFullYear(), m = d.getMonth() + 2; if (m > 12) { m = 1; y++; } return y + '-' + (m < 10 ? '0' : '') + m; }
+function admDefaultMonth_() {   // 25일이 지나면 이번 달, 아니면 지난달
+  var now = new Date(), y = now.getFullYear(), m = now.getMonth() + 1;
+  if (now.getDate() < 25) { m--; if (!m) { m = 12; y--; } }
+  return y + '-' + (m < 10 ? '0' : '') + m;
+}
+
+// ---------- 월말 평가액 ----------
+function admValRecords_(ss) {
+  var tz = admTz_(ss), sh = ss.getSheetByName(ADM2.INV);
+  var v = sh.getRange(ADM2.V_FIRST, 20, ADM2.V_LAST - ADM2.V_FIRST + 1, 4).getValues();
+  var recs = [], empty = [];
+  v.forEach(function (r, i) {
+    if (r[0] instanceof Date && r[1] !== '') recs.push({ row: ADM2.V_FIRST + i, d: admYmd_(r[0], tz), acct: String(r[1]), v: admNum_(r[2]), memo: String(r[3] || '') });
+    else if (r[0] === '' && r[1] === '' && r[2] === '') empty.push(ADM2.V_FIRST + i);
+  });
+  return { sh: sh, recs: recs, empty: empty };
+}
+function admValAccounts_(ss) {   // 설정 계좌 중 평가액을 적는 구분 (투자·연금·부동산)
+  return ss.getSheetByName('설정').getRange('B38:E67').getValues()
+    .filter(function (v) { return v[0] !== '' && ['투자', '연금', '부동산'].indexOf(String(v[2])) >= 0; })
+    .map(function (v) { return { acct: String(v[0]), kind: String(v[1]), group: String(v[2]), owner: String(v[3]) }; });
+}
+function admVals_(ss, body) {
+  var ym = admYm_(body.month) ? body.month : admDefaultMonth_();
+  var p = admYm_(ym), tz = admTz_(ss);
+  var endD = admYmd_(new Date(p.y, p.m, 0), tz), startD = ym + '-01';
+  var R = admValRecords_(ss);
+  var items = admValAccounts_(ss).map(function (a) {
+    var mine = R.recs.filter(function (r) { return r.acct === a.acct; }).sort(function (x, y) { return x.d < y.d ? -1 : x.d > y.d ? 1 : 0; });
+    var cur = mine.filter(function (r) { return r.d >= startD && r.d <= endD; }).pop() || null;
+    var prev = mine.filter(function (r) { return r.d < startD; }).pop() || null;
+    return { acct: a.acct, group: a.group, owner: a.owner, kind: a.kind, cur: cur, prev: prev };
+  });
+  return { ok: true, month: ym, end: endD, months: admMonths_(tz, 12, true), items: items };
+}
+function admValsSave_(ss, body) {
+  var p = admYm_(body.month);
+  if (!p) return { ok: false, error: '달을 골라 주세요' };
+  var tz = admTz_(ss), endDate = new Date(p.y, p.m, 0), endD = admYmd_(endDate, tz), startD = body.month + '-01';
+  var known = {}; admValAccounts_(ss).forEach(function (a) { known[a.acct] = true; });
+  var R = admValRecords_(ss), sh = R.sh, n = { add: 0, change: 0, del: 0 };
+  (body.items || []).forEach(function (it) {
+    if (!known[it.acct]) return;
+    var v = admNum_(it.v), memo = String(it.memo == null ? '' : it.memo).slice(0, 100);
+    if (/^[=+@]/.test(memo)) memo = "'" + memo;
+    var cur = R.recs.filter(function (r) { return r.acct === it.acct && r.d >= startD && r.d <= endD; }).pop();
+    if (cur) {
+      if (v == null) { sh.getRange(cur.row, 20, 1, 4).clearContent(); n.del++; }
+      else { sh.getRange(cur.row, 22, 1, 2).setValues([[v, memo]]); n.change++; }
+    } else if (v != null) {
+      var row = R.empty.shift();
+      if (!row) throw new Error('평가액 기록 칸이 부족해요 (' + ADM2.V_LAST + '행까지)');
+      sh.getRange(row, 20, 1, 4).setValues([[endDate, it.acct, v, memo]]);
+      n.add++;
+    }
+  });
+  var total = n.add + n.change + n.del;
+  if (total) admLogSheet_(ss).appendRow([admBatchId_(ss), new Date(), '월말 평가액 ' + body.month + ' (새로 ' + n.add + ' · 고침 ' + n.change + ' · 지움 ' + n.del + ')', 0, total, 0, '', '', '평가액', '', '', '', '']);
+  admDashCacheClear_();
+  return { ok: true, month: body.month, end: endD, count: n };
+}
+
+// ---------- 정산 ----------
+function admSettle_(ss, body, doInsert) {
+  var sh = ss.getSheetByName(ADM2.SETTLE), st = ss.getSheetByName('설정'), tz = admTz_(ss);
+  var ym = admYm_(body.month) ? body.month : null;
+  var e4 = sh.getRange('E4'), old = e4.getValue();
+  var p;
+  if (ym) { p = admYm_(ym); e4.setValue(new Date(p.y, p.m - 1, 1)); SpreadsheetApp.flush(); }
+  try {
+    var m = sh.getRange('C4').getValue();
+    if (!(m instanceof Date)) return { ok: false, error: '정산 월(C4)을 읽지 못했어요' };
+    var y = m.getFullYear(), mo = m.getMonth();
+    ym = y + '-' + (mo < 9 ? '0' : '') + (mo + 1);
+    var tbl = sh.getRange('B8:L10').getValues();
+    var msg = String(sh.getRange('B11').getValue() || '');
+    var target = String(sh.getRange('I4').getValue() || '');
+    var num = function (x) { return Number(x) || 0; };
+    var people = tbl.map(function (r) {
+      return { name: String(r[0]), inc: num(r[1]), exp: num(r[2]), save: num(r[3]), debt: num(r[4]), dues: num(r[5]), surplus: num(r[6]), fill: num(r[7]), after: num(r[8]), send: num(r[9]), sent: num(r[10]) };
+    });
+    var names = [people[0].name, people[1].name], surplus = [people[0].surplus, people[1].surplus], total = people[2].send;
+
+    // 정산 버튼(settleToLedger)과 같은 규칙
+    var day = new Date(y, mo + 1, 0);
+    var acc = st.getRange('B38:E67').getValues().filter(function (v) { return v[0] !== ''; });
+    var salary = function (who) {
+      var own = acc.filter(function (v) { return v[2] === '단기자산' && v[3] === who; });
+      var s = own.filter(function (v) { return String(v[0]).indexOf('급여') >= 0; })[0] || own[0];
+      return s ? String(s[0]) : '';
+    };
+    var tAcc = acc.filter(function (v) { return v[0] === target; })[0];
+    var ci = tAcc ? names.indexOf(tAcc[3]) : -1; if (ci < 0) ci = 0;
+    var oi = 1 - ci, collector = salary(names[ci]), other = salary(names[oi]);
+    var lv = ss.getSheetByName(ADM.LEDGER).getRange(ADM.L_FIRST, 2, ADM.L_LAST - ADM.L_FIRST + 1, ADM.L_COLS).getValues();
+    var hasT = false, hasS = false;
+    lv.forEach(function (v) {
+      if (!(v[0] instanceof Date) || v[0].getFullYear() !== y || v[0].getMonth() !== mo) return;
+      if (v[1] === '이체' && v[10] === '정산') hasT = true;
+      if (v[1] === '저축/투자' && target && v[8] === target) hasS = true;
+    });
+    var rows = [], notes = [], amt = Math.round(surplus[oi]);
+    if (hasT) notes.push('정산 이체는 이미 가계부에 있어요');
+    else if (!collector || !other) notes.push('급여통장(설정 단기자산)을 찾지 못해 정산 이체를 넣을 수 없어요');
+    else if (amt > 0) rows.push([day, '이체', '', '', '정산 이체 (' + names[oi] + '→' + names[ci] + ')', amt, '', other, collector, '', '정산']);
+    else if (amt < 0) rows.push([day, '이체', '', '', '정산 이체 (' + names[ci] + '→' + names[oi] + ')', -amt, '', collector, other, '', '정산']);
+    if (hasS) notes.push('추가저축은 이미 가계부에 있어요');
+    else if (!target) notes.push('추가저축 계좌(정산 I4)가 비어 있어요');
+    else if (total > 0) rows.push([day, '저축/투자', '', '', '추가저축', Math.round(total), '', collector, target, '', '정산']);
+    else if (total < 0) notes.push('이번 달은 둘 합쳐 ' + Math.round(-total).toLocaleString() + '원 부족해서 추가저축이 없어요');
+
+    var out = { ok: true, month: ym, months: admMonths_(tz, 12, true), people: people, msg: msg, target: target, rows: rows.map(function (l) { return admView_(l, tz, 'settle'); }), notes: notes };
+    if (!doInsert) return out;
+    if (!rows.length) return { ok: false, error: notes.join(' · ') || '넣을 정산 내역이 없어요' };
+    var id = admBatchId_(ss);
+    var put = admAppend_(ss, rows, id, '정산 ' + ym, 0, rows.length, 0);
+    if (!put.ok) return put;
+    admDashCacheClear_();
+    out.done = { id: id, start: put.start, end: put.end, count: rows.length, sums: put.sums };
+    return out;
+  } finally {
+    if (ym && body.month) { e4.setValue(old); }
+  }
+}
+
+// ---------- 고정 내역 ----------
+// 화면에서 고른 달을 잠깐 '고정 내역' E4(직접 지정)에 넣고 읽은 뒤 원래 값으로 되돌림
+function admFixedMonth_(ss, month, fn) {
+  var p = admYm_(month);
+  if (!p) return fn();
+  var e4 = ss.getSheetByName(ADM.FIXED).getRange('E4'), old = e4.getValue();
+  e4.setValue(new Date(p.y, p.m - 1, 1)); SpreadsheetApp.flush();
+  try { return fn(); } finally { e4.setValue(old); }
+}
+var ADM_FX = ['use', 'day', 't', 'c', 's', 'n', 'a', 'p', 'o', 'i', 'l', 'm'];   // B:M
+function admFixedList_(ss) {
+  var tz = admTz_(ss), fx = ss.getSheetByName(ADM.FIXED), n = ADM.F_LAST - ADM.F_FIRST + 1;
+  var v = fx.getRange(ADM.F_FIRST, 2, n, 12).getValues();
+  var tail = fx.getRange(ADM.F_FIRST, 15, n, 2).getValues();
+  var items = [];
+  v.forEach(function (r, i) {
+    if (r.slice(2).every(function (x) { return x === '' || x == null; })) return;
+    var o = { r: ADM.F_FIRST + i };
+    ADM_FX.forEach(function (f, j) { o[f] = f === 'use' ? r[j] === true : f === 'day' || f === 'a' ? (r[j] === '' ? '' : Number(r[j])) : String(r[j]); });
+    o.date = admYmd_(tail[i][0], tz); o.status = String(tail[i][1] || '');
+    items.push(o);
+  });
+  var mo = fx.getRange('C4').getValue();
+  var opt = admOptions_(ss);
+  var debt = ss.getSheetByName('부채 관리');
+  opt.debts = debt ? debt.getRange('B9:B23').getValues().map(function (x) { return String(x[0]); }).filter(function (x) { return x && x.indexOf('부채') < 0 && x.indexOf('합계') < 0; }) : [];
+  opt.types = ADM2.TYPES;
+  return { ok: true, month: mo instanceof Date ? Utilities.formatDate(mo, tz, 'yyyy-MM') : String(mo || ''), months: admMonths_(tz, 4, true).reverse().concat(admNextMonth_()), pending: items.filter(function (o) { return o.status === '추가 예정'; }).length, items: items, options: opt, max: n };
+}
+function admFixedSave_(ss, body) {
+  var fx = ss.getSheetByName(ADM.FIXED), n = ADM.F_LAST - ADM.F_FIRST + 1;
+  var cur = fx.getRange(ADM.F_FIRST, 4, n, 10).getValues();
+  var free = [];
+  cur.forEach(function (r, i) { if (r.every(function (x) { return x === '' || x == null; })) free.push(ADM.F_FIRST + i); });
+  var c = { add: 0, change: 0, del: 0 };
+  (body.rows || []).forEach(function (o) {
+    var r = Number(o.r) || 0;
+    if (r && (r < ADM.F_FIRST || r > ADM.F_LAST)) return;
+    if (o.del) { if (r) { fx.getRange(r, 2, 1, 12).clearContent(); fx.getRange(r, 2).setValue(false); c.del++; } return; }
+    var line = ADM_FX.map(function (f) {
+      var x = o[f];
+      if (f === 'use') return x === true;
+      if (f === 'day') { var d = Math.round(Number(x)); return d >= 1 && d <= 31 ? d : ''; }
+      if (f === 'a') { var a = admNum_(x); return a == null ? '' : a; }
+      if (f === 't' && ADM2.TYPES.indexOf(String(x)) < 0) return '지출';
+      x = String(x == null ? '' : x).slice(0, 120);
+      return /^[=+@]/.test(x) ? "'" + x : x;
+    });
+    if (!r) { r = free.shift(); if (!r) throw new Error('고정 내역 칸이 부족해요 (' + ADM.F_LAST + '행까지)'); c.add++; } else c.change++;
+    fx.getRange(r, 2, 1, 12).setValues([line]);
+  });
+  SpreadsheetApp.flush();
+  var total = c.add + c.change + c.del;
+  if (total) admLogSheet_(ss).appendRow([admBatchId_(ss), new Date(), '고정 내역 (새로 ' + c.add + ' · 고침 ' + c.change + ' · 지움 ' + c.del + ')', 0, total, 0, '', '', '고정 내역', '', '', '', '']);
+  var res = admFixedList_(ss); res.count = c;
+  return res;
+}
+function admFixedInsert_(ss) {
+  var fixed = admFixed_(ss).map(function (o) { return o.line; });
+  if (!fixed.length) return { ok: false, error: "'추가 예정'인 고정 내역이 없어요" };
+  var id = admBatchId_(ss);
+  var fx = ss.getSheetByName(ADM.FIXED), mo = fx.getRange('C4').getValue();
+  var label = '고정 내역 ' + (mo instanceof Date ? Utilities.formatDate(mo, admTz_(ss), 'yyyy-MM') : '');
+  var put = admAppend_(ss, fixed, id, label, 0, fixed.length, 0);
+  if (!put.ok) return put;
+  SpreadsheetApp.flush();
+  admDashCacheClear_();
+  var res = admFixedList_(ss);
+  res.done = { id: id, start: put.start, end: put.end, count: fixed.length, sums: put.sums };
+  return res;
 }
