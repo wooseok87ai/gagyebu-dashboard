@@ -269,7 +269,9 @@
     if (st && st.people && st.people.length) {
       var tot = st.people.filter(function (p) { return p.name === '합계'; })[0];
       var done = tot && tot.toSave > 0 ? tot.sent >= tot.toSave - 1 : true;
-      items.push([done ? 'ok' : 'warn', H.ymLabel(st.month) + ' 정산 ' + (done ? '끝' : '남았어요'), st.summary || '', admin && !done ? ['#settle', '정산하기'] : null]);
+      // 그달 내역이 하나도 없으면 보낼 돈이 0원이어도 끝난 게 아님
+      if (tot && !tot.income && !tot.expense && !tot.saving) items.push(['info', H.ymLabel(st.month) + ' 정산은 가계부를 올린 뒤에 해요', '', null]);
+      else items.push([done ? 'ok' : 'warn', H.ymLabel(st.month) + ' 정산 ' + (done ? '끝' : '남았어요'), st.summary || '', admin && !done ? ['#settle', '정산하기'] : null]);
     }
     if (d.fixed && d.fixed.pending) items.push(['info', '고정 내역 ' + d.fixed.pending + '건이 들어갈 예정이에요', '가계부를 올릴 때 같이 들어가요', admin ? ['#fixed', '보기'] : null]);
     if (Number(d.year) < now.getFullYear()) items.push(['info', '아직 ' + d.year + '년을 보고 있어요', d.year + '년 12월 가계부와 정산을 끝낸 뒤, 시트 설정 탭의 조회 연도를 ' + now.getFullYear() + '로 바꿔요', null]);

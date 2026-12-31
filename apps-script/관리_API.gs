@@ -74,7 +74,7 @@ function admOut_(o) { return ContentService.createTextOutput(JSON.stringify(o)).
 function admTz_(ss) { return ss.getSpreadsheetTimeZone() || 'Asia/Seoul'; }
 function admYmd_(v, tz) { return v instanceof Date ? Utilities.formatDate(v, tz, 'yyyy-MM-dd') : ''; }
 function admNum_(v) { return typeof v === 'number' ? v : (v === '' || v == null ? null : (isNaN(Number(String(v).replace(/[,원\s]/g, ''))) ? null : Number(String(v).replace(/[,원\s]/g, '')))); }
-function admDashCacheClear_() { try { CacheService.getScriptCache().removeAll(['dash_v7', 'dash_v6']); } catch (e) { /* 무시 */ } }
+function admDashCacheClear_() { try { CacheService.getScriptCache().removeAll(['dash_v8', 'dash_v7']); } catch (e) { /* 무시 */ } }
 
 // 앱 가져오기 붙여넣기 칸을 비우고 변환 수식을 되살림
 function admClearImport_(ss) {
@@ -402,7 +402,7 @@ function admVals_(ss, body) {
   });
   var ends = {};
   months.forEach(function (ym) { var p = admYm_(ym); ends[ym] = admYmd_(new Date(p.y, p.m, 0), tz); });
-  return { ok: true, month: admYm_(body.month) ? body.month : admDefaultMonth_(), months: months, ends: ends, items: items, folio: admFolioAll_(months, ends, items) };
+  return { ok: true, month: admYm_(body.month) ? body.month : admDefaultMonth_(), months: months, ends: ends, items: items, folio: admFolioAll_(ss, months, ends, items) };
 }
 function admValsSave_(ss, body) {
   var p = admYm_(body.month);
@@ -602,8 +602,24 @@ function admFolioRows_() {
   }).filter(function (x) { return /^\d{4}-\d{2}-\d{2}$/.test(x.d) && x.acct && isFinite(x.v); });
 }
 function admFolioMapGet_() { try { return JSON.parse(PropertiesService.getScriptProperties().getProperty('FOLIO_MAP') || '{}'); } catch (e) { return {}; } }
-function admFolioAll_(months, ends, items) {
-  var out = { linked: false, names: [], map: admFolioMapGet_(), byFolio: {} };
+// 설정 탭에서 계좌 이름을 바꿔도 짝이 이어지게, 계좌가 있던 줄(FOLIO_ROWS)을 함께 기억해요.
+// 짝이 있던 이름이 사라지고 그 줄에 처음 보는 이름이 있으면 같은 계좌로 봐요.
+function admFolioMapSync_(ss) {
+  var props = PropertiesService.getScriptProperties(), map = admFolioMapGet_(), old = {}, now = {}, at = {}, moved = false;
+  try { old = JSON.parse(props.getProperty('FOLIO_ROWS') || '{}'); } catch (e) {}
+  ss.getSheetByName('설정').getRange(ADM_ACC.FIRST, 2, ADM_ACC.LAST - ADM_ACC.FIRST + 1, 1).getValues().forEach(function (r, i) {
+    var n = String(r[0]); if (n) { now[n] = ADM_ACC.FIRST + i; at[ADM_ACC.FIRST + i] = n; }
+  });
+  Object.keys(map).forEach(function (k) {
+    var n = !now[k] && old[k] ? at[old[k]] : '';
+    if (n && !old[n] && !map[n]) { map[n] = map[k]; delete map[k]; moved = true; }
+  });
+  if (moved) props.setProperty('FOLIO_MAP', JSON.stringify(map));
+  if (JSON.stringify(old) !== JSON.stringify(now)) props.setProperty('FOLIO_ROWS', JSON.stringify(now));
+  return map;
+}
+function admFolioAll_(ss, months, ends, items) {
+  var out = { linked: false, names: [], map: admFolioMapSync_(ss), byFolio: {} };
   var rows;
   try { rows = admFolioRows_(); } catch (e) { out.error = '내 증권 시트를 읽지 못했어요 (' + (e && e.message || e) + ')'; out.linked = true; return out; }
   if (rows === null) return out;
