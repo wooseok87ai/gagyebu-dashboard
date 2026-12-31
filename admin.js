@@ -1,4 +1,4 @@
-/* 뿡이네 한눈에 · PC 관리 모드 (1단계: 가계부 올리기 · 올리기 기록 · 되돌리기 / 2단계: 월말 평가액 · 정산 · 고정 내역)
+/* 뿡이네 한눈에 · PC 관리 모드 (1단계: 가계부 올리기 · 올리기 기록 · 되돌리기 / 2단계: 월말 평가액 · 정산 · 고정 내역 / 3단계: 가계부 내역 · 계좌·자산)
    관리자 키가 이 PC에 저장되어 있고 화면이 넓을 때만 켜져요. 휴대폰은 지금처럼 보기만 해요. */
 (function () {
   'use strict';
@@ -123,8 +123,7 @@
   /* ---------- 화면: 왼쪽 메뉴 ---------- */
   var MENU = [
     ['home', '대시보드'], ['upload', '가계부 올리기'], ['history', '올리기 기록'],
-    ['vals', '월말 평가액'], ['settle', '정산'], ['fixed', '고정 내역'],
-    [null, '가계부 내역', '3단계'], [null, '계좌·자산', '3단계'],
+    ['ledger', '가계부 내역'], ['vals', '월말 평가액'], ['settle', '정산'], ['fixed', '고정 내역'], ['accounts', '계좌·자산'],
     ['admin', '설정']
   ];
   var DASH = [['home', '한눈에'], ['flow', '소비 분석'], ['wealth', '자산·투자'], ['split', '정산·회비']];
@@ -290,6 +289,8 @@
     if (route === 'vals') return viewVals();
     if (route === 'settle') return viewSettle();
     if (route === 'fixed') return viewFixed();
+    if (route === 'ledger') return viewLedger();
+    if (route === 'accounts') return viewAccounts();
     return viewAdmin();
   }
 
@@ -311,13 +312,24 @@
   // ---------- 월말 평가액 ----------
   function loadVals(month) {
     V.busy = '불러오는 중'; V.err = ''; host.render();
-    api('vals', month ? { month: month } : {}).then(function (d) { V.data = d; V.month = d.month; V.edit = {}; })
+    api('vals', month ? { month: month } : {}).then(function (d) { V.data = d; V.month = month || d.month; V.edit = {}; })
       .catch(function (e) { V.err = '평가액을 받지 못했어요 (' + e.message + ')'; })
       .then(function () { V.busy = ''; host.render(); });
   }
-  function fo() { return (V.data && V.data.folio) || { linked: false, names: [], map: {}, values: {} }; }
+  function fo() { return (V.data && V.data.folio) || { linked: false, names: [], map: {}, byFolio: {} }; }
   function fMap(it) { return fo().map[it.acct] || ''; }
-  function fVal(it) { return fMap(it) ? fo().values[it.acct] || null : null; }
+  function fVal(it) { var m = fMap(it); return m ? ((fo().byFolio || {})[m] || {})[V.month] || null : null; }
+  function vEnd() { return (V.data.ends || {})[V.month] || ''; }
+  // 고른 달의 저장된 값(cur)과 그 전 마지막 값(prev): 받아 둔 기록에서 바로 계산
+  function vItems() {
+    if (!V.data) return [];
+    var start = V.month + '-01', end = vEnd();
+    return V.data.items.map(function (it) {
+      var cur = null, prev = null;
+      (it.recs || []).forEach(function (r) { if (r.d >= start && r.d <= end) cur = r; else if (r.d < start) prev = r; });
+      return { acct: it.acct, group: it.group, owner: it.owner, kind: it.kind, cur: cur, prev: prev };
+    });
+  }
   // 칸에 보일 값: 고친 값 > 저장된 값 > (저장된 게 없으면) 폴리오 값
   function vVal(it, f) {
     var e = V.edit[it.acct]; if (e && f in e) return e[f];
@@ -327,14 +339,14 @@
     return '';
   }
   function vChanged() {
-    return (V.data ? V.data.items : []).filter(function (it) {
+    return vItems().filter(function (it) {
       var v = numIn(vVal(it, 'v')), m = vVal(it, 'memo');
       var v0 = it.cur ? it.cur.v : null, m0 = it.cur ? it.cur.memo : '';
       return v !== v0 || (v != null && m !== m0);
     });
   }
   function vFoot() {
-    var items = V.data ? V.data.items : [], ch = vChanged();
+    var items = vItems(), ch = vChanged();
     var filled = items.filter(function (it) { return numIn(vVal(it, 'v')) != null; }).length;
     var fromF = ch.filter(function (it) { var x = fVal(it); return x && numIn(vVal(it, 'v')) === x.v; }).length;
     return '<div><b>' + esc(ymText(V.month)) + ' 말 평가액 ' + filled + ' / ' + items.length + '개</b><span>' + (ch.length ? '저장할 계좌 ' + ch.length + '개' + (fromF ? ' (폴리오 값 ' + fromF + '개 포함)' : '') + ', 저장하면 투자금 관리 탭 평가액 기록에 들어가요' : '칸에 금액을 적으면 저장 버튼이 켜져요') + '</span></div>' +
@@ -380,11 +392,12 @@
     var top = head('월말 평가액', '투자·연금·부동산 계좌의 그달 말 평가액이에요. 폴리오에 있는 계좌는 자동으로 채우고, 나머지만 직접 적어요.', 0);
     if (!d) return top + banner(V.err) + (V.err ? '' : '<div class="skeleton" style="height:240px"></div>');
     var F0 = fo(), cols = F0.linked ? 7 : 6;
-    var autoRows = d.items.filter(function (it) { return F0.linked && fMap(it); }), manRows = d.items.filter(function (it) { return !(F0.linked && fMap(it)); });
+    var its = vItems();
+    var autoRows = its.filter(function (it) { return F0.linked && fMap(it); }), manRows = its.filter(function (it) { return !(F0.linked && fMap(it)); });
     var sec = function (t, sub, list) { return list.length ? '<tr class="sec"><td colspan="' + cols + '"><b>' + esc(t) + '</b> <span class="muted">' + esc(sub) + '</span></td></tr>' + list.map(vRow).join('') : ''; };
-    var body = F0.linked ? sec('폴리오에서 가져옴', autoRows.length + '개 · 저장 전에 확인하고 고칠 수 있어요', autoRows) + sec('직접 적기', manRows.length + '개 · 폴리오에 없는 계좌는 \'직접 적기\'로 두세요', manRows) : d.items.map(vRow).join('');
+    var body = F0.linked ? sec('폴리오에서 가져옴', autoRows.length + '개 · 저장 전에 확인하고 고칠 수 있어요', autoRows) + sec('직접 적기', manRows.length + '개 · 폴리오에 없는 계좌는 \'직접 적기\'로 두세요', manRows) : its.map(vRow).join('');
     return top + folioCard() +
-      '<div class="adm-bar"><div class="row" style="gap:10px;align-items:center">' + monthSel('vmonth', d.months, V.month) + '<span class="muted">' + esc(md(d.end)) + ' 기준으로 저장돼요</span></div></div>' +
+      '<div class="adm-bar"><div class="row" style="gap:10px;align-items:center">' + monthSel('vmonth', d.months, V.month) + '<span class="muted">' + esc(md(vEnd())) + ' 기준으로 저장돼요</span></div></div>' +
       banner(V.err) + banner(V.msg, 'ok') +
       '<div class="tbl-wrap"><table class="tbl vals"><thead><tr><th>계좌</th><th>구분</th>' + (F0.linked ? '<th>가져올 곳</th>' : '') + '<th class="num">지난 평가액</th><th class="num">' + esc(ymText(V.month)) + ' 말 평가액</th><th class="num">변화</th><th>메모</th></tr></thead><tbody>' + body + '</tbody></table></div>' +
       '<p class="note">폴리오 값은 그달 안의 마지막 기록이에요. 달이 아직 안 끝났으면 가장 최근 날 값이 들어가요. 이미 저장한 달은 저장한 값이 보이고, 폴리오 값과 다르면 \'이 값 쓰기\'로 바꿀 수 있어요. 금액을 지우고 저장하면 그달 기록이 지워져요.</p>' +
@@ -409,52 +422,66 @@
     V.data.folio.map[acct] = name; if (!name) delete V.data.folio.map[acct];
     if (V.edit[acct]) delete V.edit[acct];
     host.render();
-    api('folioMap', { map: m }).then(function () { loadVals(V.month); })
+    api('folioMap', { map: m })
       .catch(function (e) { V.err = '짝을 저장하지 못했어요: ' + e.message; host.render(); });
   }
 
   // ---------- 정산 ----------
-  function loadSettle(month) {
+  function loadSettle() {
     T.busy = '불러오는 중'; T.err = ''; host.render();
-    api('settle', month ? { month: month } : {}).then(function (d) { T.data = d; T.month = d.month; })
+    api('settle').then(function (d) { T.data = d; if (!tMonth()) T.month = d.cur || (d.months.length ? d.months[d.months.length - 1].month : ''); })
       .catch(function (e) { T.err = '정산을 받지 못했어요 (' + e.message + ')'; })
       .then(function () { T.busy = ''; host.render(); });
   }
+  function tMonth() { return T.data ? T.data.months.filter(function (m) { return m.month === T.month; })[0] || null : null; }
   function viewSettle() {
-    if (!T.data && !T.busy && !T.err) loadSettle('');
+    if (!T.data && !T.busy && !T.err) loadSettle();
     var d = T.data;
     var top = head('정산', '둘의 그달 잉여금을 보고, 채워 주기 이체와 추가저축을 가계부에 넣어요. 시트의 정산 체크박스와 같은 일을 해요.', 0);
     if (!d) return top + banner(T.err) + (T.err ? '' : '<div class="skeleton" style="height:240px"></div>');
-    var cols = [['inc', '수입'], ['exp', '지출'], ['save', '저축·투자'], ['debt', '부채상환'], ['dues', '회비'], ['surplus', '잉여금'], ['fill', '채워 주기'], ['after', '채운 뒤'], ['send', '보낼 추가저축'], ['sent', '이미 보냄']];
-    var ppl = '<div class="tbl-wrap" style="max-height:none"><table class="tbl"><thead><tr><th>사람</th>' + cols.map(function (c) { return '<th class="num">' + esc(c[1]) + '</th>'; }).join('') + '</tr></thead><tbody>' +
-      d.people.map(function (p, i) {
-        return '<tr' + (i === 2 ? ' class="sum"' : '') + '><td><b>' + esc(p.name) + '</b></td>' + cols.map(function (c) {
-          var v = p[c[0]], sg = ['dues', 'surplus', 'fill', 'after'].indexOf(c[0]) >= 0;
-          return '<td class="num' + (sg && v ? (v > 0 ? ' up' : ' down') : '') + '">' + (v ? (sg && v > 0 ? '+' : '') + comma(v) : '-') + '</td>';
-        }).join('') + '</tr>';
-      }).join('') + '</tbody></table></div>';
-    var lines = d.rows.length ? '<div class="tbl-wrap" style="max-height:none"><table class="tbl"><thead><tr><th>날짜</th><th>구분</th><th>내용</th><th class="num">금액</th><th>계좌 (출금 · 입금)</th><th>메모</th></tr></thead><tbody>' +
-      d.rows.map(function (o) { return '<tr><td>' + esc(md(o.d)) + '</td><td>' + esc(o.t) + '</td><td>' + esc(o.n) + '</td><td class="num">' + comma(o.a) + '</td><td>' + esc(o.o) + '</td><td>' + esc(o.i) + '</td><td>' + esc(o.m) + '</td></tr>'; }).join('') +
+    var m = tMonth() || { month: T.month, surplus: [0, 0], send: 0, sent: 0, rows: [], notes: ['이 달 정산 숫자가 없어요'], detail: null, msg: '' };
+    var sgn = function (v) { return v ? '<span class="' + (v > 0 ? 'up' : 'down') + '">' + (v > 0 ? '+' : '') + comma(v) + '</span>' : '-'; };
+    var ppl;
+    if (m.detail) {
+      var cols = [['inc', '수입'], ['exp', '지출'], ['save', '저축·투자'], ['debt', '부채상환'], ['dues', '회비'], ['surplus', '잉여금'], ['fill', '채워 주기'], ['after', '채운 뒤'], ['send', '보낼 추가저축'], ['sent', '이미 보냄']];
+      ppl = '<div class="tbl-wrap" style="max-height:none"><table class="tbl"><thead><tr><th>사람</th>' + cols.map(function (c) { return '<th class="num">' + esc(c[1]) + '</th>'; }).join('') + '</tr></thead><tbody>' +
+        m.detail.map(function (p, i) {
+          return '<tr' + (i === 2 ? ' class="sum"' : '') + '><td><b>' + esc(p.name) + '</b></td>' + cols.map(function (c) {
+            var v = p[c[0]], sg = ['dues', 'surplus', 'fill', 'after'].indexOf(c[0]) >= 0;
+            return '<td class="num">' + (sg ? sgn(v) : v ? comma(v) : '-') + '</td>';
+          }).join('') + '</tr>';
+        }).join('') + '</tbody></table></div>';
+    } else {
+      ppl = '<div class="tbl-wrap" style="max-height:none"><table class="tbl"><thead><tr><th>사람</th><th class="num">잉여금</th></tr></thead><tbody>' +
+        d.names.map(function (n, i) { return '<tr><td><b>' + esc(n) + '</b></td><td class="num">' + sgn(m.surplus[i]) + '</td></tr>'; }).join('') +
+        '<tr class="sum"><td>보낼 추가저축 (합계)</td><td class="num">' + (m.send ? comma(m.send) : '-') + '</td></tr><tr><td>이미 보낸 추가저축</td><td class="num">' + (m.sent ? comma(m.sent) : '-') + '</td></tr></tbody></table></div>' +
+        '<p class="note" style="margin:0">수입·지출까지 나눠 보이는 건 시트 정산 탭의 정산 월(' + esc(ymText(d.cur)) + ')뿐이에요. 넣을 줄은 정산 탭 월별 잉여금 표의 이 달 숫자로 똑같이 계산해요.</p>';
+    }
+    var lines = m.rows.length ? '<div class="tbl-wrap" style="max-height:none"><table class="tbl"><thead><tr><th>날짜</th><th>구분</th><th>내용</th><th class="num">금액</th><th>출금 계좌</th><th>입금 계좌</th><th>메모</th></tr></thead><tbody>' +
+      m.rows.map(function (o) { return '<tr><td>' + esc(md(o.d)) + '</td><td>' + esc(o.t) + '</td><td>' + esc(o.n) + '</td><td class="num">' + comma(o.a) + '</td><td>' + esc(o.o) + '</td><td>' + esc(o.i) + '</td><td>' + esc(o.m) + '</td></tr>'; }).join('') +
       '</tbody></table></div>' : '<p class="note">가계부에 더 넣을 정산 내역이 없어요.</p>';
-    var done = T.done ? '<section class="card donecard"><span class="okmark" aria-hidden="true">✓</span><div><b>' + esc(ymText(T.month)) + ' 정산 ' + T.done.count + '줄을 가계부 기록에 넣었어요</b><span>' + comma(T.done.start) + ' ~ ' + comma(T.done.end) + '행 · 잘못 넣었으면 올리기 기록에서 되돌릴 수 있어요</span></div><div class="foot-btns"><a class="btn ghost sm" href="#history">올리기 기록</a></div></section>' : '';
+    var done = T.done && T.done.month === T.month ? '<section class="card donecard"><span class="okmark" aria-hidden="true">✓</span><div><b>' + esc(ymText(T.month)) + ' 정산 ' + T.done.count + '줄을 가계부 기록에 넣었어요</b><span>' + comma(T.done.start) + ' ~ ' + comma(T.done.end) + '행 · 잘못 넣었으면 올리기 기록에서 되돌릴 수 있어요</span></div><div class="foot-btns"><a class="btn ghost sm" href="#history">올리기 기록</a></div></section>' : '';
+    var mlist = d.months.map(function (x) { return x.month; }).reverse();
     return top +
-      '<div class="adm-bar"><div class="row" style="gap:10px;align-items:center">' + monthSel('tmonth', d.months, T.month) + (d.target ? '<span class="muted">추가저축 계좌: ' + esc(d.target) + '</span>' : '') + '</div></div>' +
+      '<div class="adm-bar"><div class="row" style="gap:10px;align-items:center">' + monthSel('tmonth', mlist, T.month) + (d.target ? '<span class="muted">추가저축 계좌: ' + esc(d.target) + '</span>' : '') + '</div>' +
+      '<button class="btn ghost sm" data-adm="treload"' + (T.busy ? ' disabled' : '') + '>' + (T.busy === '불러오는 중' ? '불러오는 중…' : '시트에서 다시 읽기') + '</button></div>' +
       banner(T.err) + done +
-      '<section class="card"><h2>' + esc(ymText(T.month)) + ' 잉여금</h2>' + ppl + (d.msg ? '<p class="note" style="margin:0">' + esc(d.msg) + '</p>' : '') + '</section>' +
-      '<section class="card"><h2>가계부에 넣을 줄</h2>' + lines + (d.notes.length ? '<p class="note" style="margin:0">' + esc(d.notes.join(' · ')) + '</p>' : '') + '</section>' +
-      '<p class="note">그달 가계부를 다 올린 뒤에 넣어 주세요. 이미 넣은 정산 이체나 추가저축이 있으면 그 줄은 건너뛰어요.</p>' +
-      '<div class="adm-foot"><div><b>' + (d.rows.length ? d.rows.length + '줄을 ' + esc(ymText(T.month)) + ' 말 날짜로 넣어요' : '넣을 줄이 없어요') + '</b><span>정산 탭 숫자는 시트 수식 그대로예요</span></div>' +
-      '<div class="foot-btns"><button class="btn sm" data-adm="tinsert"' + (!d.rows.length || T.busy ? ' disabled' : '') + '>' + (T.busy === '넣기' ? '넣는 중…' : '가계부에 정산 넣기') + '</button></div></div><div style="height:80px"></div>';
+      '<section class="card"><h2>' + esc(ymText(T.month)) + ' 잉여금</h2>' + ppl + (m.msg ? '<p class="note" style="margin:0">' + esc(m.msg) + '</p>' : '') + '</section>' +
+      '<section class="card"><h2>가계부에 넣을 줄</h2>' + lines + (m.notes.length ? '<p class="note" style="margin:0">' + esc(m.notes.join(' · ')) + '</p>' : '') + '</section>' +
+      '<p class="note">그달 가계부를 다 올린 뒤에 넣어 주세요. 이미 넣은 정산 이체나 추가저축이 있으면 그 줄은 건너뛰어요. 정산 탭의 조회 연도 달만 보여요.</p>' +
+      '<div class="adm-foot"><div><b>' + (m.rows.length ? m.rows.length + '줄을 ' + esc(ymText(T.month)) + ' 말 날짜로 넣어요' : '넣을 줄이 없어요') + '</b><span>정산 탭 숫자는 시트 수식 그대로예요</span></div>' +
+      '<div class="foot-btns"><button class="btn sm" data-adm="tinsert"' + (!m.rows.length || T.busy ? ' disabled' : '') + '>' + (T.busy === '넣기' ? '넣는 중…' : '가계부에 정산 넣기') + '</button></div></div><div style="height:80px"></div>';
   }
   function insertSettle() {
     T.busy = '넣기'; T.err = ''; host.render();
-    api('settleInsert', { month: T.month }).then(function (d) { T.done = d.done; S.hist = null; T.data = null; T.busy = ''; loadSettle(T.month); host.refresh(true); })
-      .catch(function (e) { T.err = '넣지 못했어요: ' + e.message; T.busy = ''; host.render(); });
+    api('settleInsert', { month: T.month }).then(function (d) { T.data = d; T.done = d.done; S.hist = null; host.refresh(true); })
+      .catch(function (e) { T.err = '넣지 못했어요: ' + e.message; })
+      .then(function () { T.busy = ''; host.render(); });
   }
 
   // ---------- 고정 내역 ----------
   function loadFixed(month) {
-    F.busy = '불러오는 중'; F.err = ''; host.render();
+    F.busy = '불러오는 중'; F.err = ''; if (month) F.month = month; host.render();
     api('fixedList', month ? { month: month } : {}).then(function (d) { F.data = d; F.month = d.month; F.edit = {}; F.del = {}; })
       .catch(function (e) { F.err = '고정 내역을 받지 못했어요 (' + e.message + ')'; })
       .then(function () { F.busy = ''; host.render(); });
@@ -531,7 +558,7 @@
     var pend = d.pending, dirty = fChanged().length;
     return top +
       '<div class="adm-bar"><div class="row" style="gap:10px;align-items:center"><span class="muted">적용 월</span>' + monthSel('fmonth', d.months, F.month) +
-      '<span class="muted">추가 예정 ' + pend + '건</span></div>' +
+      '<span class="muted">' + (F.busy === '불러오는 중' ? '그 달로 바꾸는 중…' : '추가 예정 ' + pend + '건') + '</span></div>' +
       '<div class="row" style="gap:8px"><button class="btn ghost sm" data-adm="fadd">+ 새 줄</button>' +
       '<button class="btn ghost sm" data-adm="finsert"' + (!pend || dirty || F.busy ? ' disabled' : '') + ' title="' + (dirty ? '먼저 저장해 주세요' : '') + '">' + (F.busy === '넣기' ? '넣는 중…' : '추가 예정 ' + pend + '건 지금 가계부에 넣기') + '</button></div></div>' +
       banner(F.err) + banner(F.msg, 'ok') + done +
@@ -566,8 +593,9 @@
     if (a === 'vsave') saveVals();
     else if (a === 'fset') folioSet();
     else if (a === 'frelink') { V.relink = !V.relink; V.folioErr = ''; host.render(); }
-    else if (a === 'vuse') { var it0 = V.data.items.filter(function (x) { return x.acct === k; })[0], fv0 = it0 && fVal(it0); if (fv0) { V.edit[k] = { v: fv0.v, memo: '폴리오 ' + md(fv0.d) }; host.render(); } }
+    else if (a === 'vuse') { var it0 = vItems().filter(function (x) { return x.acct === k; })[0], fv0 = it0 && fVal(it0); if (fv0) { V.edit[k] = { v: fv0.v, memo: '폴리오 ' + md(fv0.d) }; host.render(); } }
     else if (a === 'tinsert') insertSettle();
+    else if (a === 'treload') loadSettle();
     else if (a === 'fsave') saveFixed();
     else if (a === 'finsert') insertFixed();
     else if (a === 'freset') { F.edit = {}; F.del = {}; host.render(); }
@@ -583,14 +611,14 @@
   }
   function change2(a, t) {
     var k = t.getAttribute('data-k'), f = t.getAttribute('data-f');
-    if (a === 'vmonth') { V.msg = ''; loadVals(t.value); }
-    else if (a === 'tmonth') { T.done = null; loadSettle(t.value); }
+    if (a === 'vmonth') { V.msg = ''; V.edit = {}; V.month = t.value; host.render(); }
+    else if (a === 'tmonth') { T.month = t.value; host.render(); }
     else if (a === 'fmonth') { if (fChanged().length && !confirmLose()) { t.value = F.month; return true; } F.done = null; F.msg = ''; loadFixed(t.value); }
     else if (a === 'vmap') folioMap(k, t.value);
     else if (a === 'vin') {
       (V.edit[k] = V.edit[k] || {})[f] = t.value;
       if (f === 'v') { var n = numIn(t.value); t.value = n != null ? comma(n) : ''; }
-      var it = V.data.items.filter(function (x) { return x.acct === k; })[0], cell = document.getElementById('vdiff-' + k.replace(/\s/g, '_'));
+      var it = vItems().filter(function (x) { return x.acct === k; })[0], cell = document.getElementById('vdiff-' + k.replace(/\s/g, '_'));
       if (it && cell) { var n2 = numIn(vVal(it, 'v')), pv = it.prev ? it.prev.v : null, df = n2 != null && pv != null ? n2 - pv : null; cell.innerHTML = df == null ? '' : '<span class="' + (df > 0 ? 'up' : df < 0 ? 'down' : '') + '">' + esc(sgnMan(df)) + '</span>'; }
       var ft = document.getElementById('vfoot'); if (ft) ft.innerHTML = vFoot();
     }
@@ -611,10 +639,238 @@
   }
   function confirmLose() { return window.confirm('저장하지 않은 고정 내역 변경이 있어요. 버리고 다른 달로 갈까요?'); }
 
+  /* ======================= 3단계: 가계부 내역 · 계좌·자산 ======================= */
+  var L = { data: null, busy: '', err: '', msg: '', month: '', t: '', q: '', edit: {}, del: {}, delAsk: '', limit: 200 };
+  var A = { data: null, busy: '', err: '', msg: '', open: 0, form: null };
+  var LC = ['r', 'd', 't', 'c', 's', 'n', 'a', 'p', 'o', 'i', 'l', 'm', 'b'];
+  function lObj(row) { var o = {}; LC.forEach(function (k, i) { o[k] = row[i]; }); return o; }
+  function loadLedger() {
+    L.busy = '불러오는 중'; L.err = ''; host.render();
+    api('ledgerList').then(function (d) { L.data = d; L.rows = d.rows.map(lObj); L.edit = {}; L.del = {}; if (!L.month) { var ms = lMonths(); L.month = ms[0] || ''; } })
+      .catch(function (e) { L.err = '가계부 내역을 받지 못했어요 (' + e.message + ')'; })
+      .then(function () { L.busy = ''; host.render(); });
+  }
+  function lMonths() { var seen = {}; (L.rows || []).forEach(function (o) { if (o.d) seen[o.d.slice(0, 7)] = true; }); return Object.keys(seen).sort().reverse(); }
+  function lv(o, f) { var e = L.edit[o.r]; return e && f in e ? e[f] : o[f]; }
+  function lShown() {
+    var q = L.q.trim().toLowerCase();
+    return (L.rows || []).filter(function (o) {
+      if (!q && L.month && o.d.slice(0, 7) !== L.month) return false;
+      if (L.t && o.t !== L.t) return false;
+      if (q && [o.d, o.c, o.s, o.n, o.p, o.o, o.i, o.l, o.m, String(o.a)].join(' ').toLowerCase().indexOf(q) < 0) return false;
+      return true;
+    }).sort(function (x, y) { return x.d < y.d ? 1 : x.d > y.d ? -1 : y.r - x.r; });
+  }
+  function lChanged() {
+    return (L.rows || []).filter(function (o) {
+      if (L.del[o.r]) return true;
+      var e = L.edit[o.r]; if (!e) return false;
+      return Object.keys(e).some(function (f) { return f === 'a' ? numIn(e[f]) !== numIn(o[f]) : String(e[f]) !== String(o[f]); });
+    });
+  }
+  function lProblem(o) {
+    if (L.del[o.r]) return '';
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(lv(o, 'd'))) return '날짜를 2026-12-31 모양으로';
+    if (!(numIn(lv(o, 'a')) > 0)) return '금액을 적어 주세요';
+    var t = lv(o, 't');
+    if ((t === '지출' || t === '수입') && !lv(o, 'c')) return '대분류를 골라 주세요';
+    return '';
+  }
+  function lSel(o, f, list, ph, dis) {
+    var cur = lv(o, f) || '', opts = list.slice(); if (cur && opts.indexOf(cur) < 0) opts.unshift(cur);
+    return '<select class="cell-sel plain" data-adm="lin" data-k="' + o.r + '" data-f="' + f + '"' + (dis ? ' disabled' : '') + '><option value="">' + esc(ph) + '</option>' +
+      opts.map(function (v) { return '<option' + (v === cur ? ' selected' : '') + '>' + esc(v) + '</option>'; }).join('') + '</select>';
+  }
+  function lIn(o, f, ph, cls) {
+    var v = lv(o, f); if (f === 'a' && numIn(v) != null) v = comma(numIn(v));
+    return '<input class="cell-in' + (cls ? ' ' + cls : '') + '" data-adm="lin" data-k="' + o.r + '" data-f="' + f + '" value="' + esc(v == null ? '' : v) + '" placeholder="' + esc(ph) + '"' + (f === 'a' ? ' inputmode="numeric"' : '') + '>';
+  }
+  function lRow(o) {
+    var opt = L.data.options, del = !!L.del[o.r], open = !!L.edit[o.r] || del;
+    var tcls = o.t === '수입' ? 'inc' : o.t === '지출' ? 'exp' : '';
+    if (!open) {
+      var acct = [o.p, o.o, o.i].filter(Boolean).join(' → ');
+      return '<tr><td>' + esc(md(o.d)) + '</td><td class="' + tcls + '">' + esc(o.t) + '</td><td>' + esc([o.c, o.s].filter(Boolean).join(' · ')) + '</td><td class="wrap">' + esc(o.n) + '</td><td class="num">' + comma(o.a) + '</td><td class="wrap muted">' + esc(acct) + '</td><td class="muted">' + esc([o.l, o.m].filter(Boolean).join(' · ')) + '</td>' +
+        '<td class="muted">' + o.r + '</td><td><button class="btn ghost sm" data-adm="ledit" data-k="' + o.r + '">고치기</button></td></tr>';
+    }
+    var t = lv(o, 't'), cats = (opt.cats || {})[t] || [], cur = cats.filter(function (c) { return c.name === lv(o, 'c'); })[0] || { subs: [] }, hasCat = t === '지출' || t === '수입';
+    var acc = opt.accounts || [], prob = lProblem(o), ask = L.delAsk === String(o.r);
+    return '<tr class="' + (del ? 'st-skip' : prob ? 'st-flag' : 'editing') + '"><td>' + lIn(o, 'd', '날짜', 'w-date') + '</td><td>' + lSel(o, 't', opt.types || [], '구분', del) + '</td>' +
+      '<td><div class="stack">' + lSel(o, 'c', cats.map(function (c) { return c.name; }), hasCat ? '대분류' : '분류 없음', del || !hasCat) + (hasCat ? lSel(o, 's', cur.subs, '소분류', del) : '') + '</div></td>' +
+      '<td>' + lIn(o, 'n', '내용', 'w-name') + '</td><td class="num">' + lIn(o, 'a', '금액', 'w-amt num') + '</td>' +
+      '<td><div class="stack">' + (t === '지출' ? lSel(o, 'p', opt.pay || [], '결제수단', del) : '') + (t !== '수입' ? lSel(o, 'o', acc, '출금 계좌', del) : '') + (t !== '지출' ? lSel(o, 'i', acc, '입금 계좌', del) : '') + '</div></td>' +
+      '<td><div class="stack">' + lSel(o, 'l', (opt.dues || []).concat(opt.debts || []), '연결', del) + lIn(o, 'm', '메모', 'w-memo') + '</div></td>' +
+      '<td class="muted">' + o.r + (prob ? '<div class="tiny warn">' + esc(prob) + '</div>' : '') + '</td>' +
+      '<td><div class="stack">' + (del ? '<button class="btn ghost sm" data-adm="lundel" data-k="' + o.r + '">살리기</button>' : '<button class="btn ghost sm" data-adm="lcancel" data-k="' + o.r + '">그대로</button><button class="btn ghost sm' + (ask ? ' danger' : '') + '" data-adm="ldel" data-k="' + o.r + '">' + (ask ? '한 번 더' : '지우기') + '</button>') + '</div></td></tr>';
+  }
+  function lFoot() {
+    var ch = lChanged(), bad = ch.filter(lProblem), dn = ch.filter(function (o) { return L.del[o.r]; }).length;
+    return '<div><b>' + (ch.length ? '바뀐 줄 ' + ch.length + '개' + (dn ? ' (지울 줄 ' + dn + '개)' : '') : '고칠 줄의 \'고치기\'를 눌러 주세요') + '</b><span>' + (bad.length ? '확인할 줄: ' + esc(lProblem(bad[0])) : '저장하면 시트 가계부 기록에 바로 반영돼요. 그사이 시트에서 바뀐 줄은 건너뛰어요') + '</span></div>' +
+      '<div class="foot-btns">' + (ch.length ? '<button class="btn ghost sm" data-adm="lreset">바꾼 것 취소</button>' : '') + '<button class="btn sm" data-adm="lsave"' + (!ch.length || bad.length || L.busy ? ' disabled' : '') + '>' + (L.busy === '저장' ? '저장하는 중…' : '저장') + '</button></div>';
+  }
+  function viewLedger() {
+    if (!L.data && !L.busy && !L.err) loadLedger();
+    var top = head('가계부 내역', '시트의 가계부 기록을 달별로 보고, 잘못 들어간 줄을 고치거나 지워요.', 0);
+    if (!L.data) return top + banner(L.err) + (L.err ? '' : '<div class="skeleton" style="height:240px"></div>');
+    var all = lShown(), shown = all.slice(0, L.limit);
+    var sum = { '수입': 0, '지출': 0, '저축/투자': 0 }; all.forEach(function (o) { if (o.t in sum) sum[o.t] += numIn(o.a) || 0; });
+    var types = ['', '지출', '수입', '저축/투자', '이체', '부채상환'];
+    var bar = '<div class="adm-bar"><div class="row" style="gap:8px;align-items:center;flex-wrap:wrap">' + monthSel('lmonth', lMonths(), L.month) +
+      '<div class="chips">' + types.map(function (t) { return '<button class="chip" data-adm="ltype" data-k="' + esc(t) + '" aria-pressed="' + (L.t === t) + '">' + esc(t || '전체') + '</button>'; }).join('') + '</div>' +
+      '<input class="cell-in" id="lq" data-adm="lq" style="width:220px;height:36px" placeholder="내용·분류·금액 찾기 (전체 기간)" value="' + esc(L.q) + '"></div>' +
+      '<button class="btn ghost sm" data-adm="lreload"' + (L.busy ? ' disabled' : '') + '>' + (L.busy === '불러오는 중' ? '불러오는 중…' : '시트에서 다시 읽기') + '</button></div>';
+    var info = '<p class="note" style="margin:0">' + (L.q ? '"' + esc(L.q) + '" 찾은 줄 ' : esc(ymText(L.month)) + ' ') + comma(all.length) + '줄 · 수입 ' + man(sum['수입']) + ' · 지출 ' + man(sum['지출']) + ' · 저축/투자 ' + man(sum['저축/투자']) + '</p>';
+    return top + bar + banner(L.err) + banner(L.msg, 'ok') + info +
+      '<div class="tbl-wrap"><table class="tbl fx ledger"><thead><tr><th>날짜</th><th>구분</th><th>분류</th><th>내용</th><th class="num">금액</th><th>결제·계좌</th><th>연결·메모</th><th>행</th><th></th></tr></thead><tbody>' +
+      (shown.map(lRow).join('') || '<tr><td class="empty" colspan="9">맞는 줄이 없어요</td></tr>') + '</tbody></table></div>' +
+      (all.length > shown.length ? '<div class="row" style="justify-content:center"><button class="btn ghost sm" data-adm="lmore">' + comma(all.length - shown.length) + '줄 더 보기</button></div>' : '') +
+      '<p class="note">지운 줄은 되돌릴 수 없어요. 고친 기록은 시트의 \'앱 기록\' 탭에 남아요. 올리기 묶음으로 들어온 줄을 고친 뒤 그 묶음을 되돌리면 고친 줄도 함께 지워져요.</p>' +
+      '<div class="adm-foot" id="lfoot">' + lFoot() + '</div><div style="height:80px"></div>';
+  }
+  function saveLedger() {
+    var ch = lChanged();
+    var rows = ch.map(function (o) {
+      var x = { r: o.r, orig: { d: o.d, a: o.a, n: o.n } };
+      if (L.del[o.r]) { x.del = true; return x; }
+      ['d', 't', 'c', 's', 'n', 'a', 'p', 'o', 'i', 'l', 'm'].forEach(function (f) { x[f] = f === 'a' ? numIn(lv(o, f)) : lv(o, f); });
+      return x;
+    });
+    L.busy = '저장'; L.err = ''; L.msg = ''; host.render();
+    api('ledgerSave', { rows: rows }).then(function (d) {
+      L.data = d; L.rows = d.rows.map(lObj); L.edit = {}; L.del = {};
+      var c = d.count; L.msg = '저장했어요 (고침 ' + c.change + (c.del ? ' · 지움 ' + c.del : '') + ')' + (c.skip ? ' · 시트에서 그사이 바뀐 ' + c.skip + '줄(' + d.skipped.join(', ') + '행)은 건너뛰었어요' : '');
+      host.refresh(true);
+    }).catch(function (e) { L.err = '저장하지 못했어요: ' + e.message; })
+      .then(function () { L.busy = ''; host.render(); });
+  }
+
+  // ---------- 계좌·자산 ----------
+  function loadAccounts() {
+    A.busy = '불러오는 중'; A.err = ''; host.render();
+    api('accounts').then(function (d) { A.data = d; }).catch(function (e) { A.err = '계좌를 받지 못했어요 (' + e.message + ')'; })
+      .then(function () { A.busy = ''; host.render(); });
+  }
+  function pctTxt(r) { return r == null ? '' : (Math.round(r * 10000) / 100) + '%'; }
+  function aForm() {
+    var d = A.data, f = A.form, isNew = !f.r;
+    var sel = function (k, list, ph) { return '<select class="cell-sel plain" data-adm="ain" data-f="' + k + '"><option value="">' + esc(ph) + '</option>' + list.map(function (v) { return '<option' + (v === f[k] ? ' selected' : '') + '>' + esc(v) + '</option>'; }).join('') + '</select>'; };
+    var inp = function (k, ph, w, extra) { return '<input class="cell-in" data-adm="ain" data-f="' + k + '" value="' + esc(f[k] == null ? '' : f[k]) + '" placeholder="' + esc(ph) + '" style="width:' + (w || 150) + 'px"' + (extra || '') + '>'; };
+    var saving = f.group === '현금/예적금' || f.group === '연금' || f.group === '투자';
+    var shortAcc = d.items.filter(function (x) { return x.group === '단기자산'; }).map(function (x) { return x.name; });
+    var hasFixed = !isNew && (d.items.filter(function (x) { return x.r === f.r; })[0] || {}).fixed.length;
+    var fixedBox = saving && !hasFixed ? '<label class="ckline"><input type="checkbox" data-adm="ain" data-f="mkFixed"' + (f.mkFixed ? ' checked' : '') + '> 매달 자동으로 넣기 (고정 내역에 저축/투자 줄 추가)</label>' +
+      (f.mkFixed ? '<div class="row" style="gap:8px;flex-wrap:wrap;align-items:center;justify-content:flex-start;font-size:13px">매달 ' + inp('fday', '일', 54, ' inputmode="numeric"') + '일, ' + sel('ffrom', shortAcc, '나가는 계좌') + '에서 월 납입액만큼</div>' : '') : '';
+    return '<section class="card acc-form"><h2>' + (isNew ? '새 계좌·자산' : esc(f.name) + ' 고치기') + '</h2>' +
+      '<div class="form-grid">' +
+      '<label>이름' + (isNew ? inp('name', '예: 하은 새적금', 200) : '<b>' + esc(f.name) + '</b>') + '</label>' +
+      '<label>자산 구분' + sel('group', d.groups, '고르기') + '</label>' +
+      '<label>종류' + sel('kind', d.kinds, '고르기') + '</label>' +
+      '<label>소유자' + sel('owner', d.owners, '고르기') + '</label>' +
+      '<label>금융기관' + inp('bank', '예: IBK', 140) + '</label>' +
+      '<label>금리(연, %)' + inp('rate', '예: 3.5', 90, ' inputmode="decimal"') + '</label>' +
+      '<label>가입일' + inp('from', '2026-12-31', 120) + '</label>' +
+      '<label>만기일' + inp('to', '2029-12-31', 120) + '</label>' +
+      '<label>월 납입액' + inp('monthly', '예: 300,000', 120, ' inputmode="numeric"') + '</label></div>' + fixedBox +
+      '<p class="note" style="margin:0">' + (isNew ? '시작 잔액은 시작 연도 1월 1일 기준이라 새 계좌는 비워 둬요. 잔액은 가계부의 입금(저축/투자)으로 쌓여요. 이미 돈이 들어 있는 계좌면 가계부에 입금 줄을 한 번 넣어 주세요.' : '이름과 시작 잔액은 가계부 기록과 이어져 있어서 여기서 바꾸지 않아요. 바꿔야 하면 시트에서 직접 고쳐 주세요.') + '</p>' +
+      banner(A.formErr) +
+      '<div class="foot-btns"><button class="btn ghost sm" data-adm="aclose">닫기</button><button class="btn sm" data-adm="asave"' + (A.busy ? ' disabled' : '') + '>' + (A.busy === '저장' ? '저장하는 중…' : isNew ? '추가' : '저장') + '</button></div></section>';
+  }
+  function viewAccounts() {
+    if (!A.data && !A.busy && !A.err) loadAccounts();
+    var top = head('계좌·자산', "시트 설정 탭의 계좌 표예요. 새 예적금이나 투자 계좌를 여기서 추가하면 가계부·고정 내역 목록에 바로 나와요.", 0);
+    if (!A.data) return top + banner(A.err) + (A.err ? '' : '<div class="skeleton" style="height:240px"></div>');
+    var d = A.data, order = d.groups;
+    var rows = order.map(function (g) {
+      var list = d.items.filter(function (x) { return x.group === g; });
+      if (!list.length) return '';
+      return '<tr class="sec"><td colspan="9"><span class="dot" style="background:' + (GC[g] || '#C9CDD3') + '"></span><b>' + esc(g) + '</b> <span class="muted">' + list.length + '개</span></td></tr>' + list.map(function (x) {
+        var fx = x.fixed.length ? x.fixed.map(function (f) { return (f.use ? '' : '(꺼짐) ') + '매달 ' + f.day + '일 ' + comma(f.a); }).join(', ') : '';
+        return '<tr><td><b>' + esc(x.name) + '</b></td><td>' + esc(x.kind) + '</td><td>' + esc(x.owner) + '</td><td>' + esc(x.bank) + '</td><td class="num">' + esc(pctTxt(x.rate)) + '</td>' +
+          '<td>' + esc(x.from) + (x.to ? ' ~ ' + esc(x.to) : '') + '</td><td class="num">' + (x.monthly ? comma(x.monthly) : '') + '</td><td class="muted">' + esc(fx) + '</td>' +
+          '<td><button class="btn ghost sm" data-adm="aedit" data-k="' + x.r + '">고치기</button></td></tr>';
+      }).join('');
+    }).join('');
+    var others = d.items.filter(function (x) { return order.indexOf(x.group) < 0; });
+    return top +
+      '<div class="adm-bar"><span class="muted">계좌 ' + d.items.length + ' / ' + d.max + '줄</span><button class="btn sm" data-adm="anew">+ 새 계좌·자산</button></div>' +
+      banner(A.err) + banner(A.msg, 'ok') + (A.form ? aForm() : '') +
+      '<div class="tbl-wrap" style="max-height:none"><table class="tbl"><thead><tr><th>이름</th><th>종류</th><th>소유자</th><th>금융기관</th><th class="num">금리</th><th>가입 ~ 만기</th><th class="num">월 납입액</th><th>고정 내역</th><th></th></tr></thead><tbody>' + rows +
+      (others.length ? '<tr class="sec"><td colspan="9"><b>구분 없음</b></td></tr>' + others.map(function (x) { return '<tr><td>' + esc(x.name) + '</td><td colspan="7"></td><td><button class="btn ghost sm" data-adm="aedit" data-k="' + x.r + '">고치기</button></td></tr>'; }).join('') : '') +
+      '</tbody></table></div>' +
+      '<p class="note">투자·연금 계좌를 추가하면 투자금 관리 표에도 넣고, 월말 평가액 화면에 나와요. 계좌를 지우는 건 가계부 기록이 이어져 있어서 시트에서 직접 해 주세요.</p>';
+  }
+  function saveAccount() {
+    var f = A.form;
+    if (!f.r && !String(f.name || '').trim()) { A.formErr = '이름을 적어 주세요'; host.render(); return; }
+    if (!f.group) { A.formErr = '자산 구분을 골라 주세요'; host.render(); return; }
+    if (f.mkFixed && !(numIn(f.monthly) > 0)) { A.formErr = '매달 넣으려면 월 납입액을 적어 주세요'; host.render(); return; }
+    if (f.mkFixed && !f.ffrom) { A.formErr = '매달 돈이 나갈 계좌를 골라 주세요'; host.render(); return; }
+    if ((f.from && !/^\d{4}-\d{2}-\d{2}$/.test(f.from)) || (f.to && !/^\d{4}-\d{2}-\d{2}$/.test(f.to))) { A.formErr = '가입일·만기일은 2026-12-31 모양으로 적어 주세요'; host.render(); return; }
+    var body = { r: f.r || 0, orig: f.orig, name: f.name, kind: f.kind, group: f.group, owner: f.owner, bank: f.bank, rate: f.rate === '' ? null : numIn(f.rate), from: f.from, to: f.to, monthly: numIn(f.monthly) };
+    if (f.mkFixed) body.fixed = { day: numIn(f.fday), from: f.ffrom };
+    A.busy = '저장'; A.formErr = ''; host.render();
+    api('accountSave', body).then(function (d) {
+      A.data = d; A.form = null; A.msg = (f.r ? d.saved.name + '을(를) 고쳤어요' : d.saved.name + '을(를) 설정 탭 ' + d.saved.r + '행에 추가했어요') + (d.saved.notes.length ? ' · ' + d.saved.notes.join(' · ') : '');
+      F.data = null; V.data = null; L.data = null; host.refresh(true);
+    }).catch(function (e) { A.formErr = e.message; })
+      .then(function () { A.busy = ''; host.render(); });
+  }
+  function click3(a, t) {
+    var k = t.getAttribute('data-k');
+    if (a === 'lreload') { L.data = null; loadLedger(); }
+    else if (a === 'ltype') { L.t = k; L.limit = 200; host.render(); }
+    else if (a === 'lmore') { L.limit += 300; host.render(); }
+    else if (a === 'ledit') { L.edit[k] = L.edit[k] || {}; L.msg = ''; host.render(); }
+    else if (a === 'lcancel') { delete L.edit[k]; host.render(); }
+    else if (a === 'ldel') {
+      if (L.delAsk !== k) { L.delAsk = k; host.render(); setTimeout(function () { if (L.delAsk === k) { L.delAsk = ''; host.render(); } }, 4000); return true; }
+      L.delAsk = ''; L.del[k] = true; host.render();
+    }
+    else if (a === 'lundel') { delete L.del[k]; host.render(); }
+    else if (a === 'lreset') { L.edit = {}; L.del = {}; host.render(); }
+    else if (a === 'lsave') saveLedger();
+    else if (a === 'anew') { A.form = { r: 0, group: '현금/예적금', kind: '적금', owner: '', mkFixed: true, fday: '25' }; A.msg = ''; A.formErr = ''; host.render(); }
+    else if (a === 'aedit') {
+      var x = A.data.items.filter(function (y) { return String(y.r) === k; })[0]; if (!x) return true;
+      A.form = { r: x.r, orig: x.name, name: x.name, group: x.group, kind: x.kind, owner: x.owner, bank: x.bank, rate: x.rate == null ? '' : String(Math.round(x.rate * 10000) / 100), from: x.from, to: x.to, monthly: x.monthly == null ? '' : comma(x.monthly), mkFixed: false, fday: x.from ? String(Number(x.from.slice(8, 10))) : '25' };
+      A.msg = ''; A.formErr = ''; host.render(); window.scrollTo(0, 0);
+    }
+    else if (a === 'aclose') { A.form = null; host.render(); }
+    else if (a === 'asave') saveAccount();
+    else return false;
+    return true;
+  }
+  function change3(a, t) {
+    var k = t.getAttribute('data-k'), f = t.getAttribute('data-f');
+    if (a === 'lmonth') { L.month = t.value; L.q = ''; L.limit = 200; host.render(); }
+    else if (a === 'lq') { L.q = t.value; L.limit = 200; host.render(); }
+    else if (a === 'lin') {
+      var e = (L.edit[k] = L.edit[k] || {});
+      e[f] = t.value;
+      if (f === 't') { e.c = ''; e.s = ''; }
+      if (f === 'c') {
+        var o = (L.rows || []).filter(function (y) { return String(y.r) === k; })[0];
+        var cl = ((L.data.options.cats || {})[lv(o, 't')] || []).filter(function (c) { return c.name === t.value; })[0];
+        e.s = cl && cl.subs.length === 1 ? cl.subs[0] : '';
+      }
+      if (t.tagName === 'SELECT') host.render();
+      else { if (f === 'a') { var n = numIn(t.value); t.value = n != null ? comma(n) : ''; } var ft = document.getElementById('lfoot'); if (ft) ft.innerHTML = lFoot(); }
+    }
+    else if (a === 'ain') {
+      A.form[f] = t.type === 'checkbox' ? t.checked : t.value;
+      if (f === 'monthly') { var m = numIn(t.value); t.value = A.form.monthly = m != null ? comma(m) : ''; }
+      if (f === 'fday') A.form.fdayTouched = true;
+      if (f === 'from' && /^\d{4}-\d{2}-\d{2}$/.test(t.value) && !A.form.fdayTouched) { A.form.fday = String(Number(t.value.slice(8, 10))); var fd = document.querySelector('input[data-adm="ain"][data-f="fday"]'); if (fd) fd.value = A.form.fday; }
+      if (t.tagName === 'SELECT' || t.type === 'checkbox') host.render();
+    }
+    else return false;
+    return true;
+  }
+
   /* ---------- 동작 ---------- */
   function click(t) {
     var a = t.getAttribute('data-adm');
-    if (click2(a, t)) return true;
+    if (click2(a, t) || click3(a, t)) return true;
     if (a === 'filter') { var k = t.getAttribute('data-k'); S.filter = S.filter === k && k !== 'all' ? 'all' : k; host.render(); }
     else if (a === 'cancel') {
       if (S.busy) return;
@@ -662,7 +918,7 @@
   }
   function change(t) {
     var a = t.getAttribute('data-adm');
-    if (change2(a, t)) return true;
+    if (change2(a, t) || change3(a, t)) return true;
     if (a === 'file') { readFile(t.files && t.files[0]); t.value = ''; }
     else if (a === 'edit') {
       var r = t.getAttribute('data-r'), f = t.getAttribute('data-f');
@@ -700,6 +956,6 @@
   window.Admin = {
     init: function (h) { host = h; },
     on: on, wide: wide, isAdmin: isAdmin, side: side, view: view, click: click, change: change, keyCard: keyCard,
-    routes: ['upload', 'history', 'vals', 'settle', 'fixed', 'admin']
+    routes: ['upload', 'history', 'ledger', 'vals', 'settle', 'fixed', 'accounts', 'admin']
   };
 })();
