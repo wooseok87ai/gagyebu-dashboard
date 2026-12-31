@@ -1,4 +1,4 @@
-/* 뿡이네 한눈에 — 부부 가계부 대시보드 (읽기 전용) */
+/* 뿡이네 한눈에 — 부부 가계부 대시보드 (휴대폰: 보기 전용 · PC 관리 모드는 admin.js) */
 (function () {
   'use strict';
 
@@ -489,16 +489,24 @@
       (setupError ? '<div class="banner" role="alert">' + esc(setupError) + '</div>' : '') +
       '<button class="btn" data-act="save">연결하기</button>' +
       (state.conf ? '<button class="btn ghost" data-act="cancel">돌아가기</button>' : '') +
-      (state.data ? '<button class="btn ghost" data-act="forget">이 휴대폰에서 연결 지우기</button>' : '') + '</section>';
+      (state.data ? '<button class="btn ghost" data-act="forget">이 휴대폰에서 연결 지우기</button>' : '') + '</section>' +
+      (state.conf && window.Admin && Admin.wide() ? Admin.keyCard() : '');
   }
 
   /* ---------- 그리기 ---------- */
   var route = 'home', setupOpen = false, setupError = '';
+  var side = document.getElementById('side');
   function render() {
     var r = (location.hash || '#home').slice(1);
-    route = ['home', 'flow', 'wealth', 'split'].indexOf(r) >= 0 ? r : 'home';
+    var pc = !!(window.Admin && Admin.on());
+    var admRoute = pc && Admin.routes.indexOf(r) >= 0;
+    route = admRoute || ['home', 'flow', 'wealth', 'split'].indexOf(r) >= 0 ? r : 'home';
+    document.body.classList.toggle('pc', pc);
+    app.classList.toggle('wide', !!admRoute);
+    if (side) { side.hidden = !pc; if (pc) side.innerHTML = Admin.side(route); }
     if (!state.conf || setupOpen) { tabs.hidden = true; app.innerHTML = viewSetup(); return; }
-    tabs.hidden = false;
+    if (admRoute) { tabs.hidden = true; app.innerHTML = Admin.view(route); return; }
+    tabs.hidden = pc;
     Array.prototype.forEach.call(tabs.querySelectorAll('a'), function (a) {
       if (a.getAttribute('data-tab') === route) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     });
@@ -509,6 +517,8 @@
   }
 
   app.addEventListener('click', function (e) {
+    var ta = e.target.closest('[data-adm]');
+    if (ta && window.Admin && ta.tagName !== 'INPUT' && ta.tagName !== 'SELECT' && Admin.click(ta)) return;
     var t = e.target.closest('[data-act]');
     if (!t) return;
     var act = t.getAttribute('data-act');
@@ -571,6 +581,7 @@
   });
 
   app.addEventListener('change', function (e) {
+    if (e.target.hasAttribute('data-adm') && window.Admin && Admin.change(e.target)) return;
     if (e.target.getAttribute('data-act') === 'month') { state.month = e.target.value; render(); }
     if (e.target.getAttribute('data-act') === 'year') {
       var y = e.target.value, cur = state.month || state.data.ledger.latestMonth;
@@ -599,7 +610,7 @@
   function dropPeek() { if (peek) { peek.remove(); peek = null; } app.style.transition = ''; app.style.transform = ''; app.style.opacity = ''; }
   app.addEventListener('touchstart', function (e) {
     sw0 = null;
-    if (swBusy || e.touches.length !== 1 || !state.conf || setupOpen || !state.data) return;
+    if (swBusy || e.touches.length !== 1 || !state.conf || setupOpen || !state.data || document.body.classList.contains('pc')) return;
     if (e.target.closest('.lc, select, input, textarea, .chips, .seg')) return; // 그래프 짚기·버튼 줄은 제외
     sw0 = { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now(), mode: '', dir: 0, dx: 0 };
   }, { passive: true });
@@ -662,6 +673,7 @@
     history.replaceState(null, '', location.pathname + '#home');
   })();
 
+  if (window.Admin) Admin.init({ conf: function () { return state.conf; }, render: render, refresh: refresh, esc: esc, closeSetup: function () { setupOpen = false; } });
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(function () {});
   render();
   if (state.conf) refresh(false);
