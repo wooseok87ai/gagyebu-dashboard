@@ -81,7 +81,8 @@
 
   /* ---------- 미리보기 계산 ---------- */
   function ed(r, f) { var k = r + ':' + f; return S.edits[k]; }
-  function val(o, f) { var e = ed(o.r, f); return e != null ? e : o[f]; }
+  // 고친 값은 앱 내역 줄에만 씀: 고정 내역·못 읽은 줄은 행 번호가 다른 표 기준이라 같은 번호의 앱 줄과 섞이면 안 됨
+  function val(o, f) { var e = o.kind === 'app' || o.kind === 'dup' ? ed(o.r, f) : null; return e != null ? e : o[f]; }
   function fixedNow(o) {   // 확인 필요 줄을 화면에서 고쳤는지
     if (!o.flag) return true;
     if (o.flag === '분류 확인') return !!(ed(o.r, 'c') && val(o, 'c') !== '미분류');
@@ -214,7 +215,7 @@
         '<td class="num"' + (st.k === 'skip' ? ' style="text-decoration:line-through;color:#9CA3AF"' : '') + '>' + (o.a === '' || o.a == null ? '' : comma(o.a)) + '</td>' +
         '<td' + strike + '>' + payCell + '</td><td>' + lCell + '</td><td class="why ' + cls + '">' + esc(st.why) + '</td></tr>';
     }).join('');
-    var table = '<div class="tbl-wrap"><table class="tbl"><thead><tr><th class="ck"></th><th>상태</th><th>날짜</th><th>구분</th><th>분류</th><th>내용</th><th class="num">금액</th><th>결제수단·계좌</th><th>연결</th><th>메모</th></tr></thead><tbody>' +
+    var table = '<div class="tbl-wrap"><table class="tbl"><thead><tr><th class="ck"></th><th>상태</th><th>날짜</th><th>구분</th><th>분류</th><th>소분류</th><th>내용</th><th class="num">금액</th><th>결제수단·계좌</th><th>연결</th><th>메모</th></tr></thead><tbody>' +
       (body || '<tr><td colspan="11" class="empty">이 조건에 맞는 줄이 없어요</td></tr>') + '</tbody></table></div>';
 
     var canGo = c.flag === 0 && total > 0 && !S.busy;
@@ -973,9 +974,16 @@
   var resizeT = null;
   window.addEventListener('resize', function () { clearTimeout(resizeT); resizeT = setTimeout(function () { if (host) host.render(); }, 150); });
 
+  // 지금 보고 있는 목록이 무엇인지: 이 값이 그대로면 다시 그려도 스크롤 위치를 지켜요 (필터·달을 바꾸면 맨 위부터)
+  function listKey(route) {
+    if (route === 'upload') return [S.step, S.pv && S.pv.id, S.filter].join('|');
+    if (route === 'ledger') return [L.month, L.t, L.q].join('|');
+    return String(route === 'vals' ? V.month : route === 'settle' ? T.month : route === 'fixed' ? F.month : '');
+  }
+
   window.Admin = {
     init: function (h) { host = h; },
-    on: on, wide: wide, isAdmin: isAdmin, side: side, view: view, click: click, change: change, keyCard: keyCard,
+    on: on, wide: wide, isAdmin: isAdmin, side: side, view: view, click: click, change: change, listKey: listKey, keyCard: keyCard,
     routes: ['upload', 'history', 'ledger', 'vals', 'settle', 'fixed', 'accounts', 'admin']
   };
 })();

@@ -502,6 +502,17 @@
   /* ---------- 그리기 ---------- */
   var route = 'home', setupOpen = false, setupError = '';
   var side = document.getElementById('side');
+  // 다시 그리면 표가 새로 만들어져 표 안 스크롤이 맨 위로 가므로, 같은 목록이면 보던 자리로 돌려놓음
+  var admKey = '';
+  function drawAdmin() {
+    var q = '.tbl-wrap', key = route + '#' + Admin.listKey(route);
+    var pos = key === admKey ? Array.prototype.map.call(app.querySelectorAll(q), function (w) { return [w.scrollTop, w.scrollLeft]; }) : [];
+    app.innerHTML = Admin.view(route);
+    admKey = key;
+    Array.prototype.forEach.call(app.querySelectorAll(q), function (w, i) {
+      if (pos[i]) { w.scrollTop = pos[i][0]; w.scrollLeft = pos[i][1]; }
+    });
+  }
   function render() {
     var r = (location.hash || '#home').slice(1);
     var pc = !!(window.Admin && Admin.wide() && state.conf);       // 넓은 화면: 왼쪽 메뉴 + PC 대시보드
@@ -512,7 +523,7 @@
     app.classList.toggle('wide', !!(admRoute || pcRoute));
     if (side) { side.hidden = !pc; if (pc) side.innerHTML = Admin.side(route); }
     if (!state.conf || setupOpen) { tabs.hidden = true; app.innerHTML = viewSetup(); return; }
-    if (admRoute) { tabs.hidden = true; app.innerHTML = Admin.view(route); return; }
+    if (admRoute) { tabs.hidden = true; drawAdmin(); return; }
     if (pcRoute) { tabs.hidden = true; app.innerHTML = PC.view(route); return; }
     tabs.hidden = pc;
     Array.prototype.forEach.call(tabs.querySelectorAll('a'), function (a) {
