@@ -275,9 +275,9 @@
         (x[3] ? '<a href="' + x[3][0] + '">' + esc(x[3][1]) + '</a>' : '') + '</div>';
     }).join('');
   }
-  // 계좌별 수익률은 폴리오에서 본다. 여기에는 합계와, 폴리오에 없는 계좌만 남긴다
+  // 계좌별 수익률은 폴리오에서 본다. 여기에는 합계와, 공동 계좌와 폴리오에 없는 계좌만 남긴다
   function investCard() {
-    var iv = D().invest || {}, k = iv.kpi || {}, acc = iv.accounts || [], rest = H.notInFolio(D());
+    var iv = D().invest || {}, k = iv.kpi || {}, acc = iv.accounts || [], rest = H.homeAccounts(D());
     if (!acc.length) return h2('투자·연금', '') + '<p class="note">투자금 관리 탭에 계좌가 없어요.</p>';
     var newest = acc.reduce(function (s, a) { return a.asOf > s ? a.asOf : s; }, '');
     var rate = function (v) { return typeof v === 'number' ? (v >= 0 ? '+' : '') + (v * 100).toFixed(1) + '%' : '-'; };
@@ -286,7 +286,7 @@
       '<tr><td class="b">합계<div class="tiny">원금 ' + man(k.principal) + '</div></td><td class="num b">' + man(k.value) + '</td><td class="num ' + upc(k.gain) + '">' + sgn(k.gain) + '</td><td class="num b ' + upc(k.gain) + '">' + rate(k.rate) + '</td></tr>' +
       rest.map(function (a) {
         var old = a.asOf && a.asOf < newest;
-        return '<tr><td>' + esc(a.name) + '<div class="tiny">폴리오에 없음' + (old ? '<br>' + esc(a.asOf.slice(5).replace('-', '/')) + ' 평가' : '') + '</div></td><td class="num">' + man(a.value) + '</td><td class="num ' + upc(a.gain) + '">' + sgn(a.gain) + '</td><td class="num ' + upc(a.gain) + '">' + rate(a.rate) + '</td></tr>';
+        return '<tr><td>' + esc(a.name) + '<div class="tiny">' + esc(a.owner) + (old ? ' · ' + esc(a.asOf.slice(5).replace('-', '/')) + ' 평가' : '') + '</div></td><td class="num">' + man(a.value) + '</td><td class="num ' + upc(a.gain) + '">' + sgn(a.gain) + '</td><td class="num ' + upc(a.gain) + '">' + rate(a.rate) + '</td></tr>';
       }).join('') + '</tbody></table><a class="folio-link" href="' + H.FOLIO + '">폴리오에서 계좌별로 보기</a>';
   }
   function duesCard() {
