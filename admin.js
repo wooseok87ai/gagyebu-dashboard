@@ -476,7 +476,7 @@
   }
   function insertSettle() {
     T.busy = '넣기'; T.err = ''; host.render();
-    api('settleInsert', { month: T.month }).then(function (d) { T.data = d; T.done = d.done; S.hist = null; host.refresh(true); })
+    api('settleInsert', { month: T.month }).then(function (d) { T.data = d; T.done = d.done; S.hist = null; stale([F, L]); host.refresh(true); })
       .catch(function (e) { T.err = '넣지 못했어요: ' + e.message; })
       .then(function () { T.busy = ''; host.render(); });
   }
@@ -579,14 +579,14 @@
     });
     F.busy = '저장'; F.err = ''; F.msg = ''; F.done = null; host.render();
     api('fixedSave', { month: F.month, rows: rows }).then(function (d) {
-      var c = d.count; F.data = d; F.edit = {}; F.del = {};
+      var c = d.count; F.data = d; F.edit = {}; F.del = {}; stale([A]);
       F.msg = '고정 내역을 저장했어요 (새로 ' + c.add + ' · 고침 ' + c.change + (c.del ? ' · 지움 ' + c.del : '') + ')';
     }).catch(function (e) { F.err = '저장하지 못했어요: ' + e.message; })
       .then(function () { F.busy = ''; host.render(); });
   }
   function insertFixed() {
     F.busy = '넣기'; F.err = ''; F.msg = ''; host.render();
-    api('fixedInsert', { month: F.month }).then(function (d) { F.data = d; F.done = d.done; F.edit = {}; F.del = {}; S.hist = null; host.refresh(true); })
+    api('fixedInsert', { month: F.month }).then(function (d) { F.data = d; F.done = d.done; F.edit = {}; F.del = {}; S.hist = null; stale([T, L]); host.refresh(true); })
       .catch(function (e) { F.err = '넣지 못했어요: ' + e.message; })
       .then(function () { F.busy = ''; host.render(); });
   }
@@ -641,6 +641,8 @@
   }
   // 구분을 바꾸면 새 구분에서 안 보이는 칸은 비움 (남아 있으면 계좌 잔액이 틀어져요)
   function clearHidden(e, type) { e.c = ''; e.s = ''; if (type !== '지출') e.p = ''; else e.i = ''; if (type === '수입') e.o = ''; }
+  // 가계부가 바뀌면 이미 열어 본 화면도 다음에 열 때 새로 읽음. 저장 안 한 변경이 있는 화면은 그대로 둠
+  function stale(list) { list.forEach(function (o) { if (!Object.keys(o.edit || {}).length && !Object.keys(o.del || {}).length) o.data = null; }); }
   function confirmLose() { return window.confirm('저장하지 않은 고정 내역 변경이 있어요. 버리고 다른 달로 갈까요?'); }
 
   /* ======================= 3단계: 가계부 내역 · 계좌·자산 ======================= */
@@ -741,7 +743,7 @@
     });
     L.busy = '저장'; L.err = ''; L.msg = ''; host.render();
     api('ledgerSave', { rows: rows }).then(function (d) {
-      L.data = d; L.rows = d.rows.map(lObj); L.edit = {}; L.del = {};
+      L.data = d; L.rows = d.rows.map(lObj); L.edit = {}; L.del = {}; stale([T, F]);
       var c = d.count; L.msg = '저장했어요 (고침 ' + c.change + (c.del ? ' · 지움 ' + c.del : '') + ')' + (c.skip ? ' · 시트에서 그사이 바뀐 ' + c.skip + '줄(' + d.skipped.join(', ') + '행)은 건너뛰었어요' : '');
       host.refresh(true);
     }).catch(function (e) { L.err = '저장하지 못했어요: ' + e.message; })
@@ -900,7 +902,7 @@
       var id = t.getAttribute('data-id');
       if (S.undoAsk !== id) { S.undoAsk = id; host.render(); setTimeout(function () { if (S.undoAsk === id) { S.undoAsk = ''; host.render(); } }, 5000); return; }
       S.undoAsk = ''; S.busy = '되돌리는 중'; S.err = ''; host.render();
-      api('undo', { id: id }).then(function () { if (S.done && S.done.id === id) S.done = null; S.hist = null; host.refresh(true); })
+      api('undo', { id: id }).then(function () { if (S.done && S.done.id === id) S.done = null; S.hist = null; stale([T, F, L]); host.refresh(true); })
         .catch(function (e) { S.err = '되돌리지 못했어요 (' + e.message + ')'; })
         .then(function () { S.busy = ''; host.render(); });
     }
@@ -925,7 +927,7 @@
     S.busy = '넣는 중'; S.err = ''; host.render();
     api('insert', { id: p.id, edits: edits, skip: pick(S.skip), take: pick(S.take), skipFixed: pick(S.skipFixed) })
       .then(function (d) {
-        S.done = d; S.pv = null; S.step = 'pick'; S.hist = null;
+        S.done = d; S.pv = null; S.step = 'pick'; S.hist = null; stale([T, F, L]);
         location.hash = '#history';
         host.refresh(true);
       })

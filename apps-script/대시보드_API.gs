@@ -25,10 +25,10 @@ function doGet(e) {
   }
   try {
     var cache = CacheService.getScriptCache();
-    var hit = cache.get('dash_v7');
+    var hit = cache.get('dash_v8');
     if (hit && !(e.parameter && e.parameter.fresh)) return ContentService.createTextOutput(hit).setMimeType(ContentService.MimeType.JSON);
     var out = JSON.stringify(dashBuild_());
-    if (out.length < 90000) cache.put('dash_v7', out, 300); // 5분 캐시
+    if (out.length < 90000) cache.put('dash_v8', out, 300); // 5분 캐시
     return ContentService.createTextOutput(out).setMimeType(ContentService.MimeType.JSON);
   } catch (err) {
     return dashJson_({ ok: false, error: String(err && err.message || err) });
@@ -59,6 +59,8 @@ function dashBuild_() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var tz = ss.getSpreadsheetTimeZone() || 'Asia/Seoul';
   var settings = dashSettings_(ss);
+  var invest = dashInvest_(ss), inInvest = {};
+  invest.accounts.forEach(function (a) { inInvest[a.name] = true; });
   return {
     ok: true,
     generatedAt: Utilities.formatDate(new Date(), tz, "yyyy-MM-dd'T'HH:mm:ss"),
@@ -67,8 +69,9 @@ function dashBuild_() {
     users: settings.users,
     ledger: dashLedger_(ss, tz, settings.accountGroup),
     assets: dashYearlyGroups_(ss, tz, dashAssets_(ss)),
-    invest: dashInvest_(ss),
-    savings: dashSavings_(ss),
+    invest: invest,
+    // 투자·연금 목록에 이미 있는 계좌는 예·적금에서 빼요
+    savings: dashSavings_(ss).filter(function (x) { return !inInvest[x.name]; }),
     debts: dashDebts_(ss),
     dues: dashDues_(ss),
     settle: dashSettle_(ss),
@@ -366,7 +369,9 @@ function dashInvest_(ss) {
   if (kr >= 0) {
     out.kpi = { principal: dashNum_(v[kr + 1][1]), value: dashNum_(v[kr + 1][3]), gain: dashNum_(v[kr + 1][5]), rate: v[kr + 1][7], yearGain: dashNum_(v[kr + 1][9]), yearRate: v[kr + 1][11] };
   }
-  var hr = dashFindRowStarts_(v, '투자 계좌');
+  // 2행 안내 문장도 '투자 계좌'로 시작해서, 옆 칸이 '자산 구분'인 표 머리글만 찾아요
+  var hr = -1;
+  for (var h = 0; h < v.length; h++) if (String(v[h][1]).trim().indexOf('투자 계좌') === 0 && String(v[h][2]).trim() === '자산 구분') { hr = h; break; }
   if (hr >= 0) {
     out.accounts = dashReadTable_(v, hr, { name: 1, group: 2, owner: 3, principal: 6, value: 7, gain: 8, rate: 9, asOf: 10 }, '합계').map(function (r) {
       return { name: String(r.name).trim(), owner: String(r.owner).trim(), principal: dashNum_(r.principal), value: dashNum_(r.value), gain: dashNum_(r.gain), rate: typeof r.rate === 'number' ? r.rate : null, asOf: dashStr_(r.asOf, tz) };
