@@ -18,7 +18,7 @@ button{font-family:inherit;color:inherit}
 .muted{color:#4B5563;font-size:12px}
 .label{font-size:13px;color:#4B5563}
 .big{font-size:30px;font-weight:700;letter-spacing:-.5px;line-height:1.15}
-.up{color:#1D4ED8}.down{color:#B4541A}
+.up{color:#D92D20}.down{color:#1D4ED8}
 .inc{color:#1D4ED8}.exp{color:#B4541A}
 .grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 8px}
 .grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
@@ -197,7 +197,7 @@ body.pc #app{will-change:auto;transform:none}
 .pc-tbl .num{text-align:right}
 .pc-tbl .b{font-weight:500}
 .pc-tbl .sw{width:10px;height:10px;border-radius:3px;margin-right:6px}
-.pc-tbl tr.debt td{color:#B4541A;border-top:1px solid #E5E7EB}
+.pc-tbl tr.debt td{color:#1D4ED8;border-top:1px solid #E5E7EB}
 .pc-tbl tr.grp td{background:#F7F8FA;font-weight:700}
 .pc-tbl tr.sum td{font-weight:700;border-top:1px solid #E5E7EB}
 .pc-tbl td.sub{padding-left:24px}
@@ -205,8 +205,9 @@ body.pc #app{will-change:auto;transform:none}
 .pc-acct th.l,.pc-acct td.l{position:sticky;left:0;background:#FFFFFF;z-index:1}
 .pc-acct tr.grp td.l{background:#F7F8FA}
 .tiny{font-size:11px;color:#6B7280;font-weight:400}
-.muted.up,.num.up,.up{color:#1D4ED8}
-.down{color:#B4541A}
+.muted.up,.num.up,.up{color:#D92D20}
+.muted.down,.num.down,.down{color:#1D4ED8}
+.debt-c{color:#1D4ED8}
 .warnc{color:#B45309}
 .pc-scroll{overflow-x:auto}
 .pc-heat{width:100%;border-collapse:separate;border-spacing:3px;font-size:12.5px}
@@ -229,3 +230,5 @@ body.pc #app{will-change:auto;transform:none}
 .pc-people .person b{font-size:16px}
 main.wide .lc .tip{white-space:normal;max-width:360px}
 main.wide .lc .tip{flex-direction:column;align-items:flex-start;gap:2px}
+
+/* 늘어남(+) = 빨강, 줄어듦(−)·부채 = 파랑 */

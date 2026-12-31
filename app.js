@@ -219,9 +219,9 @@
     if (pm) {
       var diffs = Object.keys(m.expenseByCat || {}).map(function (k) { return { k: k, d: (m.expenseByCat[k] || 0) - ((pm.expenseByCat || {})[k] || 0), v: m.expenseByCat[k] }; })
         .sort(function (a, b) { return b.d - a.d; });
-      if (diffs[0] && diffs[0].d > 0) ins.push(['#EA7A2C', esc(diffs[0].k) + josa(diffs[0].k) + ' 지난달보다 <b>' + man(diffs[0].d) + '원</b> 많아요 (' + man(diffs[0].v) + ')']);
+      if (diffs[0] && diffs[0].d > 0) ins.push(['#D92D20', esc(diffs[0].k) + josa(diffs[0].k) + ' 지난달보다 <b>' + man(diffs[0].d) + '원</b> 많아요 (' + man(diffs[0].v) + ')']);
       var totalDiff = m.expense - pm.expense;
-      ins.push([totalDiff > 0 ? '#EA7A2C' : '#2563EB', '전체 지출은 지난달보다 <b>' + man(Math.abs(totalDiff)) + '원</b> ' + (totalDiff > 0 ? '많아요' : '적어요')]);
+      ins.push([totalDiff > 0 ? '#D92D20' : '#1D4ED8', '전체 지출은 지난달보다 <b>' + man(Math.abs(totalDiff)) + '원</b> ' + (totalDiff > 0 ? '많아요' : '적어요')]);
     }
     if (m.income > 0) {
       var yr = ym.slice(0, 4), yi = 0, ye = 0;
@@ -249,7 +249,7 @@
       '<div class="legend"><span><i class="sw" style="background:#EA7A2C"></i>지출 ' + pct(pe) + '</span><span><i class="sw" style="background:#6B7280"></i>저축·투자 ' + pct(ps) + '</span><span class="muted">수입 대비</span></div>' +
       (Y.fromSavings ? '<div class="note">저축·투자 ' + man(Y.saving + Y.invest) + '에서, 모아 둔 계좌에서 바로 꺼내 쓴 지출 ' + man(Y.fromSavings) + '을 뺐어요.</div>' : '') +
       '<div class="row muted divider" style="flex-wrap:wrap"><span>월평균 수입 ' + man(Y.n ? Y.income / Y.n : 0) + ' · 지출 ' + man(Y.n ? Y.expense / Y.n : 0) + '</span>' +
-      (yoy != null ? '<span class="' + (yoy > 0 ? 'down' : 'up') + '">지출 작년 같은 기간보다 ' + manSigned(yoy) + '</span>' : '') + '</div></section>' +
+      (yoy != null ? '<span class="' + (yoy > 0 ? 'up' : yoy < 0 ? 'down' : '') + '">지출 작년 같은 기간보다 ' + manSigned(yoy) + '</span>' : '') + '</div></section>' +
 
       (ins.length ? '<section class="card"><h2>' + Number(ym.slice(5)) + '월에 눈에 띄는 것</h2>' + ins.map(function (x) { return '<div class="insight"><span class="dot" style="background:' + x[0] + '"></span><span>' + x[1] + '</span></div>'; }).join('') + '</section>' : '') +
       catCard;
@@ -374,7 +374,7 @@
       '<button data-act="wview" data-v="month" aria-pressed="' + (state.wealthView === 'month') + '">월별</button><button data-act="wview" data-v="year" aria-pressed="' + (state.wealthView === 'year') + '">연도별</button></div></div>' +
       chipsHtml + '<div class="big">' + man(net, true) + '</div>' + (sub ? '<div class="muted ' + (/[−-]/.test(sub.split('대비 ')[1] || '') ? 'down' : 'up') + '">' + esc(sub) + '</div>' : '') + chart + '</section>' +
       '<section class="card" style="gap:8px"><div class="row"><h2>자산 구성</h2><span class="muted">총자산 ' + man(total) + '</span></div>' + comp +
-      '<div class="catrow divider" style="grid-template-columns:12px 1fr auto"><span class="sq" style="border:1.5px solid #B4541A"></span><span>부채</span><span class="amt exp">−' + man(debtTotal) + '</span></div></section>' +
+      '<div class="catrow divider" style="grid-template-columns:12px 1fr auto"><span class="sq" style="border:1.5px solid #1D4ED8"></span><span>부채</span><span class="amt debt-c">−' + man(debtTotal) + '</span></div></section>' +
       (inv ? '<section class="card" style="gap:0"><div class="row" style="margin-bottom:4px"><h2>투자</h2><span class="muted">' + (ik.rate != null && ik.rate !== '' ? '누적 수익률 ' + (typeof ik.rate === 'number' ? pct(ik.rate, 1) : esc(ik.rate)) : '') + '</span></div><div class="list">' + inv + '</div></section>' : '') +
       (sav ? '<section class="card" style="gap:0"><h2 style="margin-bottom:4px">예·적금</h2><div class="list">' + sav + '</div></section>' : '') +
       (debts ? '<section class="card" style="gap:0"><div class="row" style="margin-bottom:4px"><h2>부채</h2><span class="muted">' + man(debtTotal) + '</span></div><div class="list">' + debts + '</div></section>' : '');
@@ -447,7 +447,7 @@
     var people = (st.people || []).filter(function (p) { return p.name !== '합계'; });
     var tot = (st.people || []).filter(function (p) { return p.name === '합계'; })[0];
     var cards = people.map(function (p) {
-      return '<div class="person"><div style="font-size:13px;font-weight:700">' + esc(p.name) + '</div><div style="font-size:18px;font-weight:700;margin:2px 0 6px">' + signed(p.surplus) + '</div>' +
+      return '<div class="person"><div style="font-size:13px;font-weight:700">' + esc(p.name) + '</div><div class="' + (p.surplus > 0 ? 'up' : p.surplus < 0 ? 'down' : '') + '" style="font-size:18px;font-weight:700;margin:2px 0 6px">' + signed(p.surplus) + '</div>' +
         line('수입', won(p.income)) + line('지출', won(-p.expense)) + line('저축·투자', won(-p.saving)) + (p.debt ? line('부채상환', won(-p.debt)) : '') + line('회비', signed(p.dues)) +
         (p.cover ? line('채워 주기', signed(p.cover)) : '') + '</div>';
     }).join('');

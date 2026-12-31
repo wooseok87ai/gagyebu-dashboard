@@ -190,7 +190,7 @@
     var kpis = '<div class="pc-kpis five">' +
       kpi('순자산', man(netNow) + '원', '올해 ' + sgn(netYear) + (net[0] ? ' (' + sgn(netYear / net[0], pct1) + ')' : '') + ' · 지난달보다 ' + sgn(netMom), upc(netYear)) +
       kpi('총자산', man(total), re ? '부동산 ' + man(re) + ' 빼면 ' + man(total - re) : '') +
-      kpi('부채', man(debt), (kp['부채'] && kp['부채'].note) || '') +
+      kpi('부채', '<span class="debt-c">' + man(debt) + '</span>', (kp['부채'] && kp['부채'].note) || '') +
       kpi(y + '년 저축률', Ys.income ? pct1(save / Ys.income) : '-', '수입 ' + man(Ys.income) + ' 중 저축·투자 ' + man(save)) +
       kpi('투자·연금 평가 손익', iv.gain != null ? sgn(iv.gain) : '-', iv.principal ? '원금 ' + man(iv.principal) + ' · 수익률 ' + (iv.rate >= 0 ? '+' : '') + pct1(H.num(iv.rate)) : '', upc(iv.gain)) + '</div>';
 
@@ -311,10 +311,10 @@
     // 작년보다 가장 많이 늘어난 곳
     var grow = cats.map(function (c) { return [c, Ys[key][c] - (Ps[key][c] || 0)]; }).sort(function (a, b) { return b[1] - a[1]; });
     var kpis = '<div class="pc-kpis">' +
-      kpi(y + '년 ' + nm + (lm < 12 ? ' (1~' + lm + '월)' : ''), man(tot), '월평균 ' + man(Ys.n ? tot / Ys.n : 0) + (yoy != null && ptot ? ' · 작년 같은 기간보다 ' + (Math.abs(yoy / ptot) < 0.005 ? '비슷해요' : sgn(yoy / ptot, pct1)) : ''), yoy == null ? '' : (inc ? upc(yoy) : upc(-yoy))) +
+      kpi(y + '년 ' + nm + (lm < 12 ? ' (1~' + lm + '월)' : ''), man(tot), '월평균 ' + man(Ys.n ? tot / Ys.n : 0) + (yoy != null && ptot ? ' · 작년 같은 기간보다 ' + (Math.abs(yoy / ptot) < 0.005 ? '비슷해요' : sgn(yoy / ptot, pct1)) : ''), yoy == null || !ptot || Math.abs(yoy / ptot) < 0.005 ? '' : upc(yoy)) +
       kpi('가장 큰 ' + (inc ? '수입' : '지출'), cats[0] ? esc(cats[0]) : '-', cats[0] ? man(Ys[key][cats[0]]) + ' · 전체의 ' + pct1(Ys[key][cats[0]] / (tot || 1)) : '') +
-      kpi(lm + '월 ' + nm, man(lmV), lmPV != null ? (lmV === lmPV ? (lm - 1) + '월과 같아요' : (lm - 1) + '월보다 ' + sgn(lmV - lmPV)) : '', inc ? upc(lmV - (lmPV || 0)) : upc((lmPV || 0) - lmV)) +
-      kpi('작년보다 가장 늘어난 곳', grow[0] && grow[0][1] > 0 && Ps.n ? esc(grow[0][0]) : '-', grow[0] && grow[0][1] > 0 && Ps.n ? sgn(grow[0][1]) + ' (같은 기간 비교)' : Ps.n ? '작년보다 늘어난 곳이 없어요' : '작년 기록과 비교할 게 없어요', inc ? 'up' : 'down') + '</div>';
+      kpi(lm + '월 ' + nm, man(lmV), lmPV != null ? (lmV === lmPV ? (lm - 1) + '월과 같아요' : (lm - 1) + '월보다 ' + sgn(lmV - lmPV)) : '', lmPV == null ? '' : upc(lmV - lmPV)) +
+      kpi('작년보다 가장 늘어난 곳', grow[0] && grow[0][1] > 0 && Ps.n ? esc(grow[0][0]) : '-', grow[0] && grow[0][1] > 0 && Ps.n ? sgn(grow[0][1]) + ' (같은 기간 비교)' : Ps.n ? '작년보다 늘어난 곳이 없어요' : '작년 기록과 비교할 게 없어요', grow[0] && grow[0][1] > 0 && Ps.n ? 'up' : '') + '</div>';
 
     // 카테고리 × 월 표
     var mx = 0;
@@ -330,15 +330,14 @@
       '<th class="num">합계</th><th class="num">월평균</th><th class="num">작년 같은 기간</th></tr></thead><tbody>' +
       cats.map(function (c) {
         var dv = Ps.n ? Ys[key][c] - (Ps[key][c] || 0) : null;
-        var good = inc ? dv > 0 : dv < 0;
-        return '<tr><td class="l b">' + esc(c) + '</td>' + mcols.map(function (m) {
+                return '<tr><td class="l b">' + esc(c) + '</td>' + mcols.map(function (m) {
           var b = Ys.byM[m - 1], v = b ? b[key][c] || 0 : null;
           return '<td style="' + (v == null ? 'color:#E5E7EB' : heat(v)) + '" title="' + esc(m + '월 ' + c + ' ' + (v ? comma(v) + '원' : '없음')) + '">' + (v == null ? '' : v ? Math.round(v / 1e4).toLocaleString('ko-KR') : '·') + '</td>';
         }).join('') +
-          '<td class="num b">' + man(Ys[key][c]) + '</td><td class="num muted">' + man(Ys[key][c] / (Ys.n || 1)) + '</td><td class="num ' + (dv == null || Math.abs(dv) < 5000 ? 'muted' : good ? 'up' : 'down') + '">' + (dv == null ? '-' : Math.abs(dv) < 5000 ? '비슷' : sgn(dv)) + '</td></tr>';
+          '<td class="num b">' + man(Ys[key][c]) + '</td><td class="num muted">' + man(Ys[key][c] / (Ys.n || 1)) + '</td><td class="num ' + (dv == null || Math.abs(dv) < 5000 ? 'muted' : dv > 0 ? 'up' : 'down') + '">' + (dv == null ? '-' : Math.abs(dv) < 5000 ? '비슷' : sgn(dv)) + '</td></tr>';
       }).join('') +
       '<tr class="sum"><td class="l">합계</td>' + mcols.map(function (m) { var b = Ys.byM[m - 1]; return '<td>' + (b ? Math.round((inc ? b.income : b.expense) / 1e4).toLocaleString('ko-KR') : '') + '</td>'; }).join('') +
-      '<td class="num">' + man(tot) + '</td><td class="num">' + man(tot / (Ys.n || 1)) + '</td><td class="num">' + (Ps.n ? sgn(tot - ptot) : '-') + '</td></tr></tbody></table></div>' +
+      '<td class="num">' + man(tot) + '</td><td class="num">' + man(tot / (Ys.n || 1)) + '</td><td class="num ' + (Ps.n ? upc(tot - ptot) : '') + '">' + (Ps.n ? sgn(tot - ptot) : '-') + '</td></tr></tbody></table></div>' +
       '<p class="note">칸 숫자는 만 원 단위예요. 색이 진할수록 많은 달이에요. 칸에 마우스를 올리면 정확한 금액이 나와요. 작년 같은 기간은 ' + py + '년 1~' + lm + '월과 비교해요.</p>';
 
     // 작년과 비교
@@ -362,9 +361,9 @@
     // 눈에 띄는 것
     var ins = [];
     if (Ps.n) {
-      if (grow[0] && grow[0][1] > 10000) ins.push([inc ? '#1D4ED8' : '#EA7A2C', esc(grow[0][0]) + H.josa(grow[0][0]) + ' 작년 같은 기간보다 <b>' + sgn(grow[0][1]) + '</b> ' + (inc ? '늘었어요' : '늘었어요')]);
+      if (grow[0] && grow[0][1] > 10000) ins.push(['#D92D20', esc(grow[0][0]) + H.josa(grow[0][0]) + ' 작년 같은 기간보다 <b>' + sgn(grow[0][1]) + '</b> 늘었어요']);
       var drop = grow[grow.length - 1];
-      if (drop && drop[1] < -10000) ins.push([inc ? '#EA7A2C' : '#1D4ED8', esc(drop[0]) + H.josa(drop[0]) + ' 작년 같은 기간보다 <b>' + sgn(drop[1]) + '</b> 줄었어요']);
+      if (drop && drop[1] < -10000) ins.push(['#1D4ED8', esc(drop[0]) + H.josa(drop[0]) + ' 작년 같은 기간보다 <b>' + sgn(drop[1]) + '</b> 줄었어요']);
     }
     var peak = -1, pv = 0; Ys.byM.forEach(function (b, i) { if (b && (inc ? b.income : b.expense) > pv) { pv = inc ? b.income : b.expense; peak = i; } });
     if (peak >= 0) {
