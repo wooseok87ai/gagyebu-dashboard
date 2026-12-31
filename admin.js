@@ -417,7 +417,42 @@
 
   /* ---------- 화면: 설정 (관리자 키) ---------- */
   function viewAdmin() {
-    return head('설정', '이 PC의 관리 모드 설정이에요.', 0) + keyCard();
+    return head('설정', '가계부에서 볼 연도와 이 PC의 관리자 키를 바꿔요.', 0) + yearCard() + keyCard();
+  }
+  // 조회 연도: 시트 설정 탭의 '조회 연도'를 앱에서 바꿈
+  var Y = { data: null, pick: 0, busy: '', err: '', msg: '' };
+  function loadYear() {
+    Y.busy = '불러오는 중'; Y.err = '';
+    api('year').then(function (d) { Y.data = d; Y.pick = d.year; })
+      .catch(function (e) { Y.err = e.message === '모르는 요청이에요' ? '조회 연도를 바꾸려면 시트의 관리_API 스크립트를 새 판으로 바꾸고 새 버전으로 배포해 주세요.' : '조회 연도를 받지 못했어요 (' + e.message + ')'; })
+      .then(function () { Y.busy = ''; host.render(); });
+  }
+  function yearCard() {
+    if (!Y.data && !Y.busy && !Y.err) loadYear();
+    var d = Y.data, top = '<section class="card adm-key"><h2>조회 연도</h2>';
+    if (!d) return top + again(Y.err, 'year') + '</section>';
+    var diff = Y.pick !== d.year, open = Y.pick > d.year ? d.open : [];
+    var warn = open.length ? '<div class="banner" role="status"><b>' + d.year + '년에 아직 끝나지 않은 달이 있어요</b>' + open.map(function (o) {
+      return '<div>' + esc(ymText(o.month)) + ': ' + (o.why === 'empty' ? '가계부가 비어 있어요. <a href="#upload">가계부 올리기</a>' : '추가저축 ' + comma(o.amount) + '원을 아직 안 넣었어요. <a href="#settle">정산하기</a>') + '</div>';
+    }).join('') + '<div>정산은 조회 연도의 달만 할 수 있어서, 먼저 끝내고 바꾸는 게 좋아요.</div></div>' : '';
+    return top + '<p class="note">자산, 저축, 부채, 정산을 어느 해 기준으로 볼지 정해요. 시트와 휴대폰에도 똑같이 바뀌고, 기록은 지워지지 않아요. 언제든 되돌릴 수 있어요.</p>' +
+      '<div class="chips" role="group" aria-label="조회 연도">' + d.years.map(function (y) { return '<button class="chip" data-adm="ypick" data-k="' + y + '" aria-pressed="' + (y === Y.pick) + '"' + (Y.busy ? ' disabled' : '') + '>' + y + '년' + (y === d.year ? ' (지금)' : '') + '</button>'; }).join('') + '</div>' +
+      warn + banner(Y.err) + banner(Y.msg, 'ok') +
+      '<div class="foot-btns"><button class="btn sm" data-adm="ysave"' + (!diff || Y.busy ? ' disabled' : '') + '>' + (Y.busy === '저장' ? '바꾸는 중…' : !diff ? '바꿀 연도를 골라 주세요' : open.length ? '그래도 ' + Y.pick + '년으로 바꾸기' : Y.pick + '년으로 바꾸기') + '</button></div></section>';
+  }
+  function saveYear() {
+    var d = Y.data; if (!d || Y.busy || Y.pick === d.year) return;
+    var to = Y.pick;
+    Y.busy = '저장'; Y.err = ''; Y.msg = ''; host.render();
+    // 화면에 안내를 보여 준 상태에서 눌렀을 때만 그대로 진행. 그사이 새로 생긴 달이 있으면 스크립트가 멈추고 알려 줘요
+    api('yearSave', { year: to, force: to > d.year && d.open.length > 0 }).then(function (r) {
+      Y.data = r; Y.pick = r.year; Y.msg = r.year + '년으로 바꿨어요. 정산할 달도 ' + r.year + '년에 맞췄어요.';
+      T.data = null; T.month = ''; T.done = null; T.err = ''; S.hist = null; stale([F]);
+      host.refresh(true);
+    }).catch(function (e) {
+      Y.err = '바꾸지 못했어요: ' + e.message;
+      if (e.data && e.data.open) d.open = e.data.open;
+    }).then(function () { Y.busy = ''; host.render(); });
   }
   function keyCard() {
     var has = !!(conf && conf.key);
@@ -618,7 +653,7 @@
       banner(T.err) + done +
       '<section class="card"><h2>' + esc(ymText(T.month)) + ' 잉여금</h2>' + ppl + (m.msg ? '<p class="note" style="margin:0">' + esc(m.msg) + '</p>' : '') + '</section>' +
       '<section class="card"><h2>가계부에 넣을 줄</h2>' + lines + (m.notes.length ? '<p class="note" style="margin:0">' + esc(m.notes.join(' · ')) + '</p>' : '') + '</section>' +
-      '<p class="note">그달 가계부를 다 올린 뒤에 넣어 주세요. 이미 넣은 정산 이체나 추가저축이 있으면 그 줄은 건너뛰어요. 정산 탭의 조회 연도 달만 보여요.</p>' +
+      '<p class="note">그달 가계부를 다 올린 뒤에 넣어 주세요. 이미 넣은 정산 이체나 추가저축이 있으면 그 줄은 건너뛰어요. 조회 연도의 달만 보여요. 다른 해는 <a href="#admin">설정</a>에서 조회 연도를 바꾸면 나와요.</p>' +
       '<div class="adm-foot"><div><b>' + (m.rows.length ? m.rows.length + '줄을 ' + esc(ymText(T.month)) + ' 말 날짜로 넣어요' : '넣을 줄이 없어요') + '</b><span>정산 탭 숫자는 시트 수식 그대로예요</span></div>' +
       '<div class="foot-btns"><button class="btn sm" data-adm="tinsert"' + (!m.rows.length || T.busy ? ' disabled' : '') + '>' + (T.busy === '넣기' ? '넣는 중…' : '가계부에 정산 넣기') + '</button></div></div><div style="height:80px"></div>';
   }
@@ -1045,7 +1080,9 @@
     }
     else if (a === 'insert') doInsert();
     else if (a === 'todash') { S.done = null; location.hash = '#home'; host.refresh(true); }
-    else if (a === 'again') { var o = { vals: V, settle: T, fixed: F, ledger: L, accounts: A }[t.getAttribute('data-k')]; if (o) o.err = ''; host.render(); }
+    else if (a === 'again') { var o = { vals: V, settle: T, fixed: F, ledger: L, accounts: A, year: Y }[t.getAttribute('data-k')]; if (o) o.err = ''; host.render(); }
+    else if (a === 'ypick') { Y.pick = Number(t.getAttribute('data-k')); Y.msg = ''; Y.err = ''; host.render(); }
+    else if (a === 'ysave') saveYear();
     else if (a === 'histreload') { S.hist = null; S.histErr = ''; host.render(); }
     else if (a === 'undo') {
       var id = t.getAttribute('data-id');
@@ -1121,6 +1158,9 @@
   document.addEventListener('dragleave', function (e) { var d = document.getElementById('adm-drop'); if (d && !e.relatedTarget) d.classList.remove('over'); });
   document.addEventListener('drop', drop);
   window.addEventListener('beforeunload', function (e) { if (S.busy || M.rows.length) { e.preventDefault(); e.returnValue = ''; } });
+
+  // 설정 화면을 나가면 다음에 열 때 조회 연도와 남은 정산을 새로 읽어요
+  window.addEventListener('hashchange', function () { if ((location.hash || '').slice(1) !== 'admin' && Y.busy !== '저장') { Y.data = null; Y.err = ''; Y.msg = ''; } });
 
   var resizeT = null;
   window.addEventListener('resize', function () { clearTimeout(resizeT); resizeT = setTimeout(function () { if (host) host.render(); }, 150); });

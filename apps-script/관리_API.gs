@@ -5,7 +5,7 @@
  *   이 키는 우석 PC에만 넣어 주세요. 휴대폰의 보기 키(DASH_KEY)로는 시트를 바꿀 수 없어요.
  * - 시트에 쓰는 곳: '앱 가져오기' B5:I (붙여넣기 칸)와 고친 칸, '가계부 기록' B:L + M(올린 묶음),
  *   '앱 기록' 탭(없으면 새로 만듦), '투자금 관리' 평가액 기록 T:W, '고정 내역' B:M 입력 칸.
- *   '정산'은 화면에서 고른 달을 잠깐 E4(직접 지정)에 넣어 읽고 원래 값으로 되돌려요. 수식 칸은 건드리지 않아요.
+ *   설정 화면에서 조회 연도를 바꾸면 '설정' 조회 연도 칸에 쓰고 '정산' E4(직접 지정)를 비워요. 수식 칸은 건드리지 않아요.
  * - 바꾼 뒤에는 배포 > 배포 관리 > 수정 > 새 버전으로 다시 배포해 주세요.
  */
 
@@ -26,7 +26,7 @@ function doPost(e) {
   if (!expected || body.key !== expected) return admOut_({ ok: false, error: 'unauthorized' });
   var lock = LockService.getScriptLock();
   try {
-    if (['ping', 'history', 'vals', 'ledgerList', 'accounts', 'manualOpen'].indexOf(body.action) < 0) lock.waitLock(30000);
+    if (['ping', 'history', 'vals', 'ledgerList', 'accounts', 'manualOpen', 'year'].indexOf(body.action) < 0) lock.waitLock(30000);
     var ss = SpreadsheetApp.getActiveSpreadsheet();
     var res;
     switch (body.action) {
@@ -45,6 +45,8 @@ function doPost(e) {
       case 'ledgerSave': res = admLedgerSave_(ss, body); break;
       case 'accounts': res = admAccounts_(ss); break;
       case 'accountSave': res = admAccountSave_(ss, body); break;
+      case 'year': res = admYear_(ss); break;
+      case 'yearSave': res = admYearSave_(ss, body); break;
       case 'folioMap': res = admFolioMap_(ss, body); break;
       case 'settle': res = admSettle_(ss, body, false); break;
       case 'settleInsert': res = admSettle_(ss, body, true); break;
@@ -564,6 +566,44 @@ function admSettle_(ss, body, doInsert) {
   SpreadsheetApp.flush();
   var again = admSettleAll_(ss);
   return { ok: true, names: again.names, target: again.target, cur: again.cur, months: again.months.map(strip), done: { id: id, month: m.month, start: put.start, end: put.end, count: m.lines.length, sums: put.sums } };
+}
+
+// ---------- 조회 연도 ----------
+function admYearCell_(ss) {   // 설정 탭 B열에서 '조회 연도'를 찾아 그 오른쪽 칸
+  var st = ss.getSheetByName('설정'), v = st.getRange('B1:B12').getValues();
+  for (var i = 0; i < v.length; i++) if (String(v[i][0]).trim() === '조회 연도') return { cell: st.getRange(i + 1, 3), start: v.map(function (x) { return String(x[0]).trim(); }).indexOf('시작 연도') + 1, st: st };
+  throw new Error("설정 탭에서 '조회 연도' 칸을 찾지 못했어요");
+}
+// 다음 해로 넘어가면 앱에서 정산할 수 없게 되는 달: 추가저축을 안 보낸 달, 아직 비어 있는 12월
+function admYearOpen_(ss, year) {
+  var all = admSettleAll_(ss), dec = false, out = [];
+  all.months.forEach(function (m) {
+    if (Number(m.month.slice(0, 4)) !== year) return;
+    var empty = !m.surplus[0] && !m.surplus[1] && !m.send && !m.sent;
+    if (m.month.slice(5) === '12' && !empty) dec = true;
+    if (all.target && m.send > 0 && !m.sent) out.push({ month: m.month, why: 'settle', amount: Math.round(m.send) });
+  });
+  if (!dec) out.push({ month: year + '-12', why: 'empty', amount: 0 });
+  return out;
+}
+function admYear_(ss) {
+  var c = admYearCell_(ss), year = admNum_(c.cell.getValue());
+  var now = Number(Utilities.formatDate(new Date(), admTz_(ss), 'yyyy'));   // 기준일이 오늘을 넘지 않아서 올해까지만 고를 수 있어요
+  var start = c.start ? admNum_(c.st.getRange(c.start, 3).getValue()) : null, years = [];
+  for (var y = Math.min(start || year, year); y <= Math.max(now, year); y++) years.push(y);
+  return { ok: true, year: year, years: years, open: year < now ? admYearOpen_(ss, year) : [] };
+}
+function admYearSave_(ss, body) {
+  var cur = admYear_(ss), to = Number(body.year);
+  if (cur.years.indexOf(to) < 0) return { ok: false, error: cur.years[0] + '년부터 ' + cur.years[cur.years.length - 1] + '년까지만 고를 수 있어요' };
+  if (to === cur.year) return cur;
+  if (to > cur.year && cur.open.length && body.force !== true) return { ok: false, error: '아직 끝나지 않은 달이 있어요', open: cur.open };
+  admYearCell_(ss).cell.setValue(to);
+  ss.getSheetByName(ADM2.SETTLE).getRange('E4').clearContent();   // 비워 두면 정산 월이 조회 연도를 따라가요
+  SpreadsheetApp.flush();
+  admLogSheet_(ss).appendRow([admBatchId_(ss), new Date(), '조회 연도 ' + cur.year + ' → ' + to, 0, 0, 0, '', '', '설정', '', '', '', '']);
+  admDashCacheClear_();
+  return admYear_(ss);
 }
 
 // ---------- 고정 내역 ----------
