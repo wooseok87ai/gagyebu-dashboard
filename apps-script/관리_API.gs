@@ -6,6 +6,8 @@
  * - 시트에 쓰는 곳: '앱 가져오기' B5:I (붙여넣기 칸)와 고친 칸, '가계부 기록' B:L + M(올린 묶음),
  *   '앱 기록' 탭(없으면 새로 만듦), '투자금 관리' 평가액 기록 T:W, '고정 내역' B:M 입력 칸.
  *   설정 화면에서 조회 연도를 바꾸면 '설정' 조회 연도 칸에 쓰고 '정산' E4(직접 지정)를 비워요. 수식 칸은 건드리지 않아요.
+ *   분류·결제수단 화면에서는 '설정' 분류 표·결제수단 표와 '앱 가져오기' 변환 규칙(AD:AG, AQ:AS)에 써요.
+ *   지출 대분류 칸이 모자라면 목록·드롭다운·연간 보고서 줄·예산 합계 수식도 함께 한 칸 늘려요.
  * - 바꾼 뒤에는 배포 > 배포 관리 > 수정 > 새 버전으로 다시 배포해 주세요.
  */
 
@@ -26,7 +28,7 @@ function doPost(e) {
   if (!expected || body.key !== expected) return admOut_({ ok: false, error: 'unauthorized' });
   var lock = LockService.getScriptLock();
   try {
-    if (['ping', 'history', 'vals', 'ledgerList', 'accounts', 'manualOpen', 'year'].indexOf(body.action) < 0) lock.waitLock(30000);
+    if (['ping', 'history', 'vals', 'ledgerList', 'accounts', 'manualOpen', 'year', 'cats'].indexOf(body.action) < 0) lock.waitLock(30000);
     var ss = SpreadsheetApp.getActiveSpreadsheet();
     var res;
     switch (body.action) {
@@ -47,6 +49,11 @@ function doPost(e) {
       case 'accountSave': res = admAccountSave_(ss, body); break;
       case 'year': res = admYear_(ss); break;
       case 'yearSave': res = admYearSave_(ss, body); break;
+      case 'cats': res = admCats_(ss); break;
+      case 'catSave': res = admCatSave_(ss, body); break;
+      case 'paySave': res = admPaySave_(ss, body); break;
+      case 'mapSave': res = admMapSave_(ss, body); break;
+      case 'payMapSave': res = admPayMapSave_(ss, body); break;
       case 'folioMap': res = admFolioMap_(ss, body); break;
       case 'settle': res = admSettle_(ss, body, false); break;
       case 'settleInsert': res = admSettle_(ss, body, true); break;
@@ -890,4 +897,290 @@ function admAccountSave_(ss, body) {
   admDashCacheClear_();
   var res = admAccounts_(ss); res.saved = { r: r, name: name, notes: note };
   return res;
+}
+
+
+/* ======================= 4단계: 분류 · 결제수단 · 앱 카테고리 연결 ======================= */
+// 설정 탭: 분류 표(대분류가 한 칸씩 오른쪽으로), 결제수단 표 B:H. 앱 가져오기 탭: 변환 규칙 표.
+// 이미 쓴 이름은 바꾸거나 지우지 않아요 (가계부 기록이 이름으로 이어져 있어요).
+var ADM_CAT = {
+  '수입': { HEAD: 71, SUB: 72, SUB_LAST: 81, LAST: 8 },               // C:H
+  '지출': { HEAD: 85, BUDGET: 86, SUB: 87, SUB_LAST: 98, LAST: 17 },  // C:O, 모자라면 Q까지 늘림
+  LIST: 28, LIST_FIRST: 6                                              // AB 대분류 목록, AC 소분류 목록
+};
+var ADM_PAY = { FIRST: 14, LAST: 33, KINDS: ['신용카드', '체크카드', '현금', '계좌이체', '간편결제', '상품권/포인트'] };
+var ADM_MAP = { FIRST: 5, LAST: 59, PAY_LAST: 24, EXCL: '(제외)' };
+
+function admA1_(col) { var s = ''; while (col > 0) { s = String.fromCharCode(65 + (col - 1) % 26) + s; col = Math.floor((col - 1) / 26); } return s; }
+function admSame_(a, b) { return String(a).trim().toLowerCase() === String(b).trim().toLowerCase(); }
+function admBadName_(x, what) {
+  if (!x) return what + ' 이름을 적어 주세요';
+  if (x.length > 20) return what + ' 이름은 20자까지 적을 수 있어요';
+  if (/^[=+@'\-]/.test(x) || x.indexOf('|') >= 0) return what + " 이름은 = + @ - ' 로 시작하거나 | 를 넣을 수 없어요";
+  if (/^[\d\s.,:\/%\-]+$/.test(x) || /^(true|false)$/i.test(x)) return what + ' 이름에 글자를 넣어 주세요 (숫자만 있으면 시트가 날짜나 금액으로 바꿔요)';
+  if (['월 예산', '합계', '미분류', ADM_MAP.EXCL].indexOf(x) >= 0 || x.indexOf('대분류') === 0) return "'" + x + "'은(는) 시트에서 따로 쓰는 이름이에요";
+  return '';
+}
+function admCats_(ss) {
+  var st = ss.getSheetByName('설정'), ap = ss.getSheetByName(ADM.IMPORT), fx = ss.getSheetByName(ADM.FIXED);
+  var v = st.getRange(1, 1, 98, 17).getValues();
+  if (String(v[ADM_CAT['수입'].HEAD - 1][1]).indexOf('대분류') !== 0 || String(v[ADM_CAT['지출'].HEAD - 1][1]).indexOf('대분류') !== 0 || String(v[ADM_CAT['지출'].BUDGET - 1][1]) !== '월 예산')
+    throw new Error('설정 탭의 분류 표 위치가 바뀌어서 멈췄어요');
+
+  // 어디에 몇 번 쓰였는지: 가계부 기록 · 고정 내역 · 앱 연결
+  var use = {}, hit = function (k, f) { var u = use[k] || (use[k] = { l: 0, f: 0, m: 0 }); u[f]++; };
+  var count = function (t, c, s, p, f) {
+    if (c !== '') { hit('c|' + t + '|' + c, f); if (s !== '') hit('s|' + t + '|' + c + '|' + s, f); }
+    if (p !== '') hit('p|' + p, f);
+  };
+  var last = admLedgerLast_(ss);
+  if (last >= ADM.L_FIRST) ss.getSheetByName(ADM.LEDGER).getRange(ADM.L_FIRST, 3, last - ADM.L_FIRST + 1, 6).getValues().forEach(function (r) { count(r[0], r[1], r[2], r[5], 'l'); });
+  if (fx) fx.getRange(ADM.F_FIRST, 4, ADM.F_LAST - ADM.F_FIRST + 1, 6).getValues().forEach(function (r) { count(r[0], r[1], r[2], r[5], 'f'); });
+  var maps = [], pmaps = [], mapFree = 0;
+  ap.getRange(ADM_MAP.FIRST, 30, ADM_MAP.LAST - ADM_MAP.FIRST + 1, 4).getValues().forEach(function (r, i) {   // AD:AG
+    if (r[1] === '') { if (r[0] === '' && r[2] === '' && r[3] === '') mapFree++; return; }
+    maps.push({ r: ADM_MAP.FIRST + i, t: String(r[0]), app: String(r[1]), c: String(r[2]), s: String(r[3]) });
+    count(r[0], r[2], r[3], '', 'm');
+  });
+  ap.getRange(ADM_MAP.FIRST, 43, ADM_MAP.PAY_LAST - ADM_MAP.FIRST + 1, 3).getValues().forEach(function (r, i) {   // AQ:AS
+    if (r[0] === '') return;
+    pmaps.push({ r: ADM_MAP.FIRST + i, app: String(r[0]), pay: String(r[1]), acct: String(r[2]) });
+    count('', '', '', r[1], 'm');
+  });
+  var used = function (k) { return use[k] || { l: 0, f: 0, m: 0 }; };
+
+  var loan = String(v[7][2]), cats = {};
+  ['지출', '수입'].forEach(function (t) {
+    var D = ADM_CAT[t], list = [];
+    for (var c = 3; c <= D.LAST; c++) {
+      var name = String(v[D.HEAD - 1][c - 1]);
+      if (name === '') continue;
+      var subs = [];
+      for (var r = D.SUB; r <= D.SUB_LAST; r++) {
+        var s = String(v[r - 1][c - 1]);
+        if (s !== '') subs.push({ r: r, name: s, use: used('s|' + t + '|' + name + '|' + s), lock: t === '지출' && s === loan });
+      }
+      list.push({ col: c, name: name, budget: D.BUDGET && typeof v[D.BUDGET - 1][c - 1] === 'number' ? v[D.BUDGET - 1][c - 1] : null, use: used('c|' + t + '|' + name), subs: subs });
+    }
+    cats[t] = { list: list, max: D.LAST - 2, subMax: D.SUB_LAST - D.SUB + 1 };
+  });
+  var pays = [];
+  for (var p = ADM_PAY.FIRST; p <= ADM_PAY.LAST; p++) {
+    var w = v[p - 1];
+    if (w[1] !== '') pays.push({ r: p, name: String(w[1]), kind: String(w[2]), owner: String(w[3]), acct: String(w[4]), bank: String(w[5]), day: String(w[6]), memo: String(w[7]), use: used('p|' + w[1]) });
+  }
+  var pick = function (from, to, col) { var o = []; for (var i = from; i <= to; i++) if (v[i - 1][col] !== '') o.push(String(v[i - 1][col])); return o; };
+  return {
+    ok: true, cats: cats, pays: pays, payMax: ADM_PAY.LAST - ADM_PAY.FIRST + 1, maps: maps, mapFree: mapFree, pmaps: pmaps,
+    owners: pick(6, 9, 4), accounts: pick(ADM_ACC.FIRST, ADM_ACC.LAST, 1), kinds: ADM_PAY.KINDS, excl: ADM_MAP.EXCL, options: admOptions_(ss)
+  };
+}
+function admUsed_(u) {
+  var w = [];
+  if (u.l) w.push('가계부 기록 ' + u.l + '줄'); if (u.f) w.push('고정 내역 ' + u.f + '줄'); if (u.m) w.push('앱 연결 ' + u.m + '줄');
+  return w.join(', ');
+}
+var ADM_MOVED = { ok: false, error: '시트의 이 줄이 그사이 바뀌었어요. 새 내용을 보고 다시 해 주세요' };
+function admCatsDone_(ss, what, msg, mapChanged) {
+  SpreadsheetApp.flush();
+  // 변환 규칙이 바뀌면 미리보기에서 본 분류와 달라질 수 있어, 올리던 파일은 다시 올리게 함
+  if (mapChanged) PropertiesService.getScriptProperties().deleteProperty('ADM_PENDING');
+  admLogSheet_(ss).appendRow([admBatchId_(ss), new Date(), msg, 0, 1, 0, '', '', what, '', '', '', '']);
+  admDashCacheClear_();
+  var res = admCats_(ss); res.saved = { msg: msg };
+  return res;
+}
+
+// ---------- 분류 ----------
+function admCatSave_(ss, o) {
+  var t = String(o.t), D = t === '수입' || t === '지출' ? ADM_CAT[t] : null;
+  if (!D) return { ok: false, error: '수입인지 지출인지 골라 주세요' };
+  var st = ss.getSheetByName('설정'), cur = admCats_(ss).cats[t], name = String(o.name == null ? '' : o.name).trim(), op = String(o.op), bad;
+  var cat = cur.list.filter(function (x) { return x.col === Number(o.col) && x.name === String(o.cat); })[0];
+  if (op !== 'addCat' && !cat) return ADM_MOVED;
+
+  if (op === 'addCat') {
+    if ((bad = admBadName_(name, '대분류'))) return { ok: false, error: bad };
+    if (cur.list.some(function (x) { return admSame_(x.name, name); })) return { ok: false, error: "'" + name + "' 대분류가 이미 있어요" };
+    var subs = [];
+    for (var i = 0; i < (o.subs || []).length; i++) {
+      var s = String(o.subs[i]).trim(); if (!s) continue;
+      if ((bad = admBadName_(s, '소분류'))) return { ok: false, error: bad };
+      if (subs.some(function (x) { return admSame_(x, s); })) return { ok: false, error: "소분류 '" + s + "'을(를) 두 번 적었어요" };
+      subs.push(s);
+    }
+    if (!subs.length) return { ok: false, error: '소분류를 하나 이상 적어 주세요' };
+    if (subs.length > cur.subMax) return { ok: false, error: '소분류는 ' + cur.subMax + '개까지 넣을 수 있어요' };
+    var budget = admNum_(o.budget);
+    if (budget != null && budget < 0) return { ok: false, error: '월 예산은 0원 이상으로 적어 주세요' };
+    var taken = {}, col = 0; cur.list.forEach(function (x) { taken[x.col] = true; });
+    for (var c = 3; c <= D.LAST && !col; c++) if (!taken[c]) col = c;
+    if (!col) return { ok: false, error: t + ' 대분류는 ' + cur.max + '개까지 넣을 수 있어요' };
+    if (t === '지출') admCatWiden_(ss, col);   // 이름을 쓰기 전에 자리부터 만듦. 중간에 멈춰도 다시 하면 이어서 됨
+    st.getRange(D.SUB, col, subs.length, 1).setValues(subs.map(function (x) { return [x]; }));
+    if (D.BUDGET) st.getRange(D.BUDGET, col).setValue(budget == null ? '' : budget);
+    st.getRange(D.HEAD, col).setValue(name);
+    return admCatsDone_(ss, '분류', t + ' 대분류 추가: ' + name + ' (' + subs.join(', ') + ')');
+  }
+  if (op === 'addSub') {
+    if ((bad = admBadName_(name, '소분류'))) return { ok: false, error: bad };
+    if (cat.subs.some(function (x) { return admSame_(x.name, name); })) return { ok: false, error: cat.name + "에 '" + name + "'이(가) 이미 있어요" };
+    var has = {}, row = 0; cat.subs.forEach(function (x) { has[x.r] = true; });
+    for (var r = D.SUB; r <= D.SUB_LAST && !row; r++) if (!has[r]) row = r;
+    if (!row) return { ok: false, error: cat.name + '의 소분류 ' + cur.subMax + '칸이 다 찼어요' };
+    st.getRange(row, cat.col).setValue(name);
+    return admCatsDone_(ss, '분류', t + ' 소분류 추가: ' + cat.name + ' › ' + name);
+  }
+
+  // 이름 바꾸기 · 지우기: 아직 안 쓴 것만
+  var sub = null;
+  if (o.sub) { sub = cat.subs.filter(function (x) { return x.name === String(o.sub); })[0]; if (!sub) return ADM_MOVED; }
+  var it = sub || cat, why = admUsed_(it.use);
+  if (sub ? sub.lock : cat.subs.some(function (x) { return x.lock; })) return { ok: false, error: '대출 이자로 정해 둔 분류라 바꾸거나 지울 수 없어요' };
+  if (why) return { ok: false, error: "'" + it.name + "'은(는) " + why + '에서 쓰고 있어서 바꾸거나 지울 수 없어요' };
+  if (op === 'rename') {
+    if ((bad = admBadName_(name, sub ? '소분류' : '대분류'))) return { ok: false, error: bad };
+    if ((sub ? cat.subs : cur.list).some(function (x) { return x !== it && admSame_(x.name, name); })) return { ok: false, error: "'" + name + "'이(가) 이미 있어요" };
+    st.getRange(sub ? sub.r : D.HEAD, cat.col).setValue(name);
+    return admCatsDone_(ss, '분류', '분류 이름 바꿈: ' + it.name + ' → ' + name);
+  }
+  if (op === 'del') {
+    if (sub) {   // 아래 칸을 한 칸씩 올려 빈칸이 남지 않게
+      if (cat.subs.length === 1) return { ok: false, error: '소분류가 하나는 있어야 해요. 대분류를 통째로 지워 주세요' };
+      var left = cat.subs.filter(function (x) { return x !== sub; }).map(function (x) { return [x.name]; });
+      while (left.length < cur.subMax) left.push(['']);
+      st.getRange(D.SUB, cat.col, cur.subMax, 1).setValues(left);
+    } else {
+      st.getRange(D.HEAD, cat.col).setValue('');
+      if (D.BUDGET) st.getRange(D.BUDGET, cat.col).setValue('');
+      st.getRange(D.SUB, cat.col, cur.subMax, 1).clearContent();
+    }
+    return admCatsDone_(ss, '분류', '분류 지움: ' + (sub ? cat.name + ' › ' : '') + it.name);
+  }
+  return { ok: false, error: '모르는 요청이에요' };
+}
+// 지출 대분류가 들어갈 칸(col)이 시트 곳곳에 이어져 있는지 보고, 없는 것만 만듦
+function admCatWiden_(ss, col) {
+  var D = ADM_CAT['지출'], st = ss.getSheetByName('설정'), L = admA1_(col), P = admA1_(col - 1), rp = ss.getSheetByName('연간 보고서');
+  // 먼저 읽어서 확인만 하고, 모양이 다르면 아무것도 쓰기 전에 멈춤
+  var fb = rp.getRange(1, 2, rp.getLastRow(), 1).getFormulas(), vb = rp.getRange(1, 2, rp.getLastRow(), 1).getValues();
+  var top = 0, end = 0, wired = false;
+  for (var i = 0; i < vb.length; i++) {
+    if (!top) { if (String(vb[i][0]) === '지출 분류별 현황') top = i + 3; continue; }   // 제목, 머리글 다음 줄
+    if (i + 1 < top) continue;
+    if (String(vb[i][0]) === '합계') { end = i; break; }                                 // 마지막 분류 줄
+    if (fb[i][0].indexOf('$' + L + '$' + D.HEAD) >= 0) wired = true;
+  }
+  if (!top || end <= top) throw new Error('연간 보고서의 지출 분류 표를 찾지 못해 멈췄어요');
+  var bud = rp.getRange(1, 3, top - 1, 13).getFormulas(), re = /(\$C\$86:)\$([A-Z]+)\$86/g, budRow = 0;
+  bud.forEach(function (r, i) { if (r[0].search(re) >= 0) budRow = i + 1; });
+  if (!budRow) throw new Error('연간 보고서의 예산 합계 수식을 찾지 못해 멈췄어요');
+
+  // 1) 설정: 목록(자동) 한 칸 + 소분류 목록, 새 칸 모양은 왼쪽 칸과 같게
+  var a = ADM_CAT.LIST_FIRST + 6 + (col - 3), subN = D.SUB_LAST - D.SUB + 1, b = ADM_CAT.LIST_FIRST + 60 + (col - 3) * subN;
+  if (st.getRange(a, ADM_CAT.LIST).getFormula() === '') {
+    st.getRange(D.HEAD - 1, col - 1, D.SUB_LAST - D.HEAD + 2, 1).copyTo(st.getRange(D.HEAD - 1, col), SpreadsheetApp.CopyPasteType.PASTE_FORMAT, false);
+    st.getRange(b, ADM_CAT.LIST + 1, subN, 1).setFormulas(Array.apply(null, Array(subN)).map(function (_, k) { var x = '$' + L + '$' + (D.SUB + k); return ['=IF(' + x + '="","",' + x + ')']; }));
+    st.getRange(a, ADM_CAT.LIST).setFormula("=IF('설정'!$" + L + '$' + D.HEAD + '="","",\'설정\'!$' + L + '$' + D.HEAD + ')');
+  }
+  // 2) 연간 보고서: 마지막 분류 줄 바로 위에 한 줄 (합계·차트 범위가 저절로 늘어나게 가운데에 넣음)
+  if (!wired) {
+    var w = rp.getLastColumn() - 1, row = end;
+    rp.insertRowsBefore(row, 1);
+    rp.getRange(row - 1, 2, 1, w).copyTo(rp.getRange(row, 2, 1, w));
+    var ref = function (r) { return "'설정'!$" + L + '$' + r; };
+    rp.getRange(row, 2).setFormula('=IF(' + ref(D.HEAD) + '="","",' + ref(D.HEAD) + ')');
+    rp.getRange(row, 17).setFormula('=IF($B' + row + '="","",' + ref(D.BUDGET) + ')');
+  }
+  // 3) 지출 예산 대비: 예산 합계 범위
+  var line = rp.getRange(budRow, 3, 1, 13), f0 = line.getFormulas()[0];
+  var f1 = f0.map(function (f) { return f.replace(re, function (all, head, to) { return to.length === 1 && to < L ? head + '$' + L + '$86' : all; }); });
+  if (f1.join() !== f0.join()) line.setFormulas([f1]);
+  // 4) 시트에서 고를 때 쓰는 드롭다운 범위 (다시 해도 같은 결과)
+  var rule = function (c, first, n) { return SpreadsheetApp.newDataValidation().requireValueInRange(st.getRange(first, c, n, 1), true).setAllowInvalid(true).build(); };
+  var rc = rule(ADM_CAT.LIST, ADM_CAT.LIST_FIRST, a - ADM_CAT.LIST_FIRST + 1), rs = rule(ADM_CAT.LIST + 1, ADM_CAT.LIST_FIRST, b + subN - ADM_CAT.LIST_FIRST);
+  [[ADM.LEDGER, ADM.L_FIRST, 4, ADM.L_LAST], [ADM.FIXED, ADM.F_FIRST, 5, ADM.F_LAST], [ADM.IMPORT, ADM_MAP.FIRST, 32, ADM_MAP.LAST]].forEach(function (x) {
+    var sh = ss.getSheetByName(x[0]), n = x[3] - x[1] + 1;
+    sh.getRange(x[1], x[2], n, 1).setDataValidation(rc); sh.getRange(x[1], x[2] + 1, n, 1).setDataValidation(rs);
+  });
+}
+
+// ---------- 결제수단 ----------
+function admPaySave_(ss, o) {
+  var st = ss.getSheetByName('설정'), cur = admCats_(ss), r = Number(o.r) || 0, it = null, name = String(o.name == null ? '' : o.name).trim(), bad;
+  if (r) { it = cur.pays.filter(function (x) { return x.r === r && x.name === String(o.orig); })[0]; if (!it) return ADM_MOVED; }
+  var why = it ? admUsed_(it.use) : '';
+  if (o.del) {
+    if (!it) return ADM_MOVED;
+    if (why) return { ok: false, error: "'" + it.name + "'은(는) " + why + '에서 쓰고 있어서 지울 수 없어요' };
+    st.getRange(r, 2, 1, 7).clearContent();
+    return admCatsDone_(ss, '결제수단', '결제수단 지움: ' + it.name);
+  }
+  if (!it || name !== it.name) {
+    if ((bad = admBadName_(name, '결제수단'))) return { ok: false, error: bad };
+    if (/\d{6,}|\d+-\d+-\d+/.test(name)) return { ok: false, error: '카드번호 대신 "우석-새카드"처럼 부를 이름을 적어 주세요' };
+    if (it && why) return { ok: false, error: "'" + it.name + "'은(는) " + why + '에서 쓰고 있어서 이름을 바꿀 수 없어요' };
+    if (cur.pays.some(function (x) { return x.r !== r && admSame_(x.name, name); })) return { ok: false, error: "'" + name + "' 결제수단이 이미 있어요" };
+  }
+  if (cur.kinds.indexOf(String(o.kind)) < 0 && !(it && it.kind === String(o.kind))) return { ok: false, error: '종류를 골라 주세요' };
+  if (cur.owners.indexOf(String(o.owner)) < 0 && !(it && it.owner === String(o.owner))) return { ok: false, error: '사용자를 골라 주세요' };
+  if (cur.accounts.indexOf(String(o.acct)) < 0 && !(it && it.acct === String(o.acct))) return { ok: false, error: '돈이 빠져나가는 통장을 골라 주세요' };
+  // 통장을 바꾸면 이 결제수단으로 적은 지난 기록의 잔액까지 다시 계산돼요
+  if (it && it.use.l && it.acct !== String(o.acct) && o.force !== true)
+    return { ok: false, ask: 'acct', error: '이 결제수단으로 적은 지난 ' + it.use.l + '줄도 ' + o.acct + '에서 나간 것으로 바뀌어 두 통장의 지난 잔액이 달라져요. 이제부터만 바꾸려면 새 결제수단으로 추가해 주세요' };
+  if (!it) for (var i = ADM_PAY.FIRST; i <= ADM_PAY.LAST && !r; i++) if (st.getRange(i, 2, 1, 7).getValues()[0].every(function (x) { return x === ''; })) r = i;
+  if (!r) return { ok: false, error: '결제수단 표에 빈 줄이 없어요 (' + ADM_PAY.LAST + '행까지)' };
+  st.getRange(r, 2, 1, 5).setValues([[name, String(o.kind), String(o.owner), String(o.acct), admTxt_(o.bank, 40)]]);   // 결제일·메모(G:H)는 그대로
+  return admCatsDone_(ss, '결제수단', (it ? '결제수단 고침: ' : '결제수단 추가: ') + name);
+}
+
+// ---------- 앱 카테고리 연결 ----------
+function admMapSave_(ss, o) {
+  var ap = ss.getSheetByName(ADM.IMPORT), cur = admCats_(ss), r = Number(o.r) || 0, it = null, bad;
+  if (r) { it = cur.maps.filter(function (x) { return x.r === r && x.app === String(o.orig) && x.t === String(o.origT); })[0]; if (!it) return ADM_MOVED; }
+  if (o.del) {
+    if (!it) return ADM_MOVED;
+    ap.getRange(r, 30, 1, 4).clearContent();
+    return admCatsDone_(ss, '앱 연결', '카테고리 연결 지움: ' + it.t + ' ' + it.app, true);
+  }
+  var t = String(o.t), app = String(o.app == null ? '' : o.app).trim(), c = String(o.c || ''), s = String(o.s || '');
+  if (!cur.cats[t]) return { ok: false, error: '수입인지 지출인지 골라 주세요' };
+  if ((!it || it.app !== app) && (bad = admBadName_(app, '앱 카테고리'))) return { ok: false, error: bad };
+  if (cur.maps.some(function (x) { return x.r !== r && x.t === t && admSame_(x.app, app); })) return { ok: false, error: t + " '" + app + "' 연결이 이미 있어요. 그 줄을 고쳐 주세요" };
+  if (c === ADM_MAP.EXCL) s = it && it.c === c && it.s ? it.s : '입력 안 함';
+  else {
+    var cat = cur.cats[t].list.filter(function (x) { return x.name === c; })[0];
+    if (!cat) return { ok: false, error: '대분류를 골라 주세요' };
+    if (!cat.subs.some(function (x) { return x.name === s; })) return { ok: false, error: '소분류를 골라 주세요' };
+  }
+  if (!r) {
+    var v = ap.getRange(ADM_MAP.FIRST, 30, ADM_MAP.LAST - ADM_MAP.FIRST + 1, 4).getValues();
+    for (var i = 0; i < v.length && !r; i++) if (v[i].every(function (x) { return x === ''; })) r = ADM_MAP.FIRST + i;
+    if (!r) return { ok: false, error: '연결 표에 빈 줄이 없어요 (' + ADM_MAP.LAST + '행까지)' };
+  }
+  ap.getRange(r, 30, 1, 4).setValues([[t, app, c, s]]);
+  if (ap.getRange(r, 34).getFormula() === '') ap.getRange(r, 34).setFormula('=IF(AE' + r + '="","",AD' + r + '&"|"&AE' + r + ')');
+  return admCatsDone_(ss, '앱 연결', '카테고리 연결: ' + t + ' ' + app + ' → ' + (c === ADM_MAP.EXCL ? '넣지 않음' : c + ' › ' + s), true);
+}
+function admPayMapSave_(ss, o) {
+  var ap = ss.getSheetByName(ADM.IMPORT), cur = admCats_(ss), r = Number(o.r) || 0, it = null, bad;
+  if (r) { it = cur.pmaps.filter(function (x) { return x.r === r && x.app === String(o.orig); })[0]; if (!it) return ADM_MOVED; }
+  if (o.del) {
+    if (!it) return ADM_MOVED;
+    ap.getRange(r, 43, 1, 3).clearContent();
+    return admCatsDone_(ss, '앱 연결', '지불 방식 연결 지움: ' + it.app, true);
+  }
+  var app = String(o.app == null ? '' : o.app).trim(), pay = String(o.pay || ''), acct = String(o.acct || '');
+  if ((!it || it.app !== app) && (bad = admBadName_(app, '앱 지불 방식'))) return { ok: false, error: bad };
+  if (cur.pmaps.some(function (x) { return x.r !== r && admSame_(x.app, app); })) return { ok: false, error: "'" + app + "' 연결이 이미 있어요. 그 줄을 고쳐 주세요" };
+  if (!cur.pays.some(function (x) { return x.name === pay; })) return { ok: false, error: '결제수단을 골라 주세요' };
+  if (acct && cur.accounts.indexOf(acct) < 0) return { ok: false, error: '입금 계좌를 다시 골라 주세요' };
+  if (!r) {   // 표 가운데에 안내 글이 합쳐진 칸(17~22행)이 있어 그 줄은 피함
+    var rg = ap.getRange(ADM_MAP.FIRST, 43, ADM_MAP.PAY_LAST - ADM_MAP.FIRST + 1, 3), v = rg.getValues(), no = {};
+    rg.getMergedRanges().forEach(function (m) { for (var k = m.getRow(); k <= m.getLastRow(); k++) no[k] = true; });
+    for (var i = 0; i < v.length && !r; i++) if (!no[ADM_MAP.FIRST + i] && v[i].every(function (x) { return x === ''; })) r = ADM_MAP.FIRST + i;
+    if (!r) return { ok: false, error: '지불 방식 연결 표에 빈 줄이 없어요 (' + ADM_MAP.PAY_LAST + '행까지)' };
+  }
+  ap.getRange(r, 43, 1, 3).setValues([[app, pay, acct]]);
+  return admCatsDone_(ss, '앱 연결', '지불 방식 연결: ' + app + ' → ' + pay, true);
 }
