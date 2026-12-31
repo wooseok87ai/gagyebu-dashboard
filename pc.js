@@ -274,7 +274,7 @@
       else items.push([done ? 'ok' : 'warn', H.ymLabel(st.month) + ' 정산 ' + (done ? '끝' : '남았어요'), st.summary || '', admin && !done ? ['#settle', '정산하기'] : null]);
     }
     if (d.fixed && d.fixed.pending) items.push(['info', '고정 내역 ' + d.fixed.pending + '건이 들어갈 예정이에요', '가계부를 올릴 때 같이 들어가요', admin ? ['#fixed', '보기'] : null]);
-    if (Number(d.year) < now.getFullYear()) items.push(['info', '아직 ' + d.year + '년을 보고 있어요', d.year + '년 12월 가계부와 정산을 끝낸 뒤, 시트 설정 탭의 조회 연도를 ' + now.getFullYear() + '로 바꿔요', null]);
+    if (Number(d.year) < now.getFullYear()) items.push(['info', '아직 ' + d.year + '년을 보고 있어요', d.year + '년 12월 가계부와 정산을 끝낸 뒤, 설정에서 조회 연도를 ' + now.getFullYear() + '년으로 바꿔요', admin ? ['#admin', '바꾸러 가기'] : null]);
     return h2('할 일', Number(curYm.slice(5)) + '월 기준') + items.map(function (x) {
       return '<div class="todo"><span class="mark ' + x[0] + '">' + (x[0] === 'warn' ? '!' : x[0] === 'ok' ? '✓' : '·') + '</span><div><b>' + esc(x[1]) + '</b>' + (x[2] ? '<span>' + esc(x[2]) + '</span>' : '') + '</div>' +
         (x[3] ? '<a href="' + x[3][0] + '">' + esc(x[3][1]) + '</a>' : '') + '</div>';
