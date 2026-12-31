@@ -5,8 +5,8 @@
   var H = null;   // app.js 도우미: state, esc, man, comma, won, pct, josa, ymLabel, render, isAdmin
   var P = { year: '', kind: 'expense', aview: 'noRE' };
   var INK = '#1F2328', SUB = '#4B5563', MUTE = '#6B7280', LINE = '#EEF0F3';
-  var GCOL = ['#3B5BA9', '#7C93C3', '#9DB4E0', '#C9D6EE', '#CBD5E1', '#E2E8F0', '#A5B4CF'];
-  var GROUP_COL = { '부동산': '#CBD5E1', '연금': '#7C93C3', '투자': '#3B5BA9', '현금/예적금': '#9DB4E0', '단기자산': '#DDE3EC' };
+  var GCOL = ['#D97BA6', '#6B8E5A', '#C08457', '#5C6B8A', '#A3A3A3'];
+  var GROUP_COL = { '부동산': '#B9A48A', '연금': '#7C5CC4', '투자': '#1B9AAA', '현금/예적금': '#E0B43C', '단기자산': '#94A3B8' };
   var SKIP = ['총자산', '부채', '순자산'];
 
   function esc(s) { return H.esc(s); }
