@@ -282,3 +282,4 @@ main.wide .lc .tip{flex-direction:column;align-items:flex-start;gap:2px}
 .acc-form .ckline{display:flex;gap:8px;align-items:center;font-size:13px}
 .acc-form .cell-sel.plain{max-width:none;width:180px;height:32px}
 .acc-form .cell-in{height:32px}
+.acc-form .fixbox{display:flex;flex-direction:column;gap:8px;background:#F7F8FA;border-radius:10px;padding:10px 12px}

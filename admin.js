@@ -757,9 +757,14 @@
     var inp = function (k, ph, w, extra) { return '<input class="cell-in" data-adm="ain" data-f="' + k + '" value="' + esc(f[k] == null ? '' : f[k]) + '" placeholder="' + esc(ph) + '" style="width:' + (w || 150) + 'px"' + (extra || '') + '>'; };
     var saving = f.group === '현금/예적금' || f.group === '연금' || f.group === '투자';
     var shortAcc = d.items.filter(function (x) { return x.group === '단기자산'; }).map(function (x) { return x.name; });
-    var hasFixed = !isNew && (d.items.filter(function (x) { return x.r === f.r; })[0] || {}).fixed.length;
-    var fixedBox = saving && !hasFixed ? '<label class="ckline"><input type="checkbox" data-adm="ain" data-f="mkFixed"' + (f.mkFixed ? ' checked' : '') + '> 매달 자동으로 넣기 (고정 내역에 저축/투자 줄 추가)</label>' +
-      (f.mkFixed ? '<div class="row" style="gap:8px;flex-wrap:wrap;align-items:center;justify-content:flex-start;font-size:13px">매달 ' + inp('fday', '일', 54, ' inputmode="numeric"') + '일, ' + sel('ffrom', shortAcc, '나가는 계좌') + '에서 월 납입액만큼</div>' : '') : '';
+    var mine = isNew ? [] : (d.items.filter(function (x) { return x.r === f.r; })[0] || { fixed: [] }).fixed;
+    var fixedBox = '';
+    if (mine.length > 1) fixedBox = '<p class="note" style="margin:0">고정 내역에 이 계좌로 들어가는 저축/투자 줄이 ' + mine.length + '개 있어요. 매달 납입은 고정 내역 화면에서 직접 고쳐 주세요.</p>';
+    else if (mine.length === 1) fixedBox = '<div class="fixbox"><label class="ckline"><input type="checkbox" data-adm="ain" data-f="fuse"' + (f.fuse ? ' checked' : '') + '> 매달 자동으로 넣기 (고정 내역에 있는 줄)</label>' +
+      '<div class="row" style="gap:8px;flex-wrap:wrap;align-items:center;justify-content:flex-start;font-size:13px">매달 ' + inp('fday', '일', 54, ' inputmode="numeric"') + '일, ' + sel('ffrom', shortAcc.indexOf(f.ffrom) < 0 && f.ffrom ? [f.ffrom].concat(shortAcc) : shortAcc, '나가는 계좌') + '에서 월 납입액(' + esc(f.monthly || '-') + '원)만큼</div>' +
+      '<p class="tiny">저장하면 고정 내역 줄의 켜짐·날짜·계좌·금액도 여기 값으로 맞춰요.</p></div>';
+    else if (saving) fixedBox = '<label class="ckline"><input type="checkbox" data-adm="ain" data-f="mkFixed"' + (f.mkFixed ? ' checked' : '') + '> 매달 자동으로 넣기 (고정 내역에 저축/투자 줄 추가)</label>' +
+      (f.mkFixed ? '<div class="row" style="gap:8px;flex-wrap:wrap;align-items:center;justify-content:flex-start;font-size:13px">매달 ' + inp('fday', '일', 54, ' inputmode="numeric"') + '일, ' + sel('ffrom', shortAcc, '나가는 계좌') + '에서 월 납입액만큼</div>' : '');
     return '<section class="card acc-form"><h2>' + (isNew ? '새 계좌·자산' : esc(f.name) + ' 고치기') + '</h2>' +
       '<div class="form-grid">' +
       '<label>이름' + (isNew ? inp('name', '예: 하은 새적금', 200) : '<b>' + esc(f.name) + '</b>') + '</label>' +
@@ -803,11 +808,16 @@
     var f = A.form;
     if (!f.r && !String(f.name || '').trim()) { A.formErr = '이름을 적어 주세요'; host.render(); return; }
     if (!f.group) { A.formErr = '자산 구분을 골라 주세요'; host.render(); return; }
-    if (f.mkFixed && !(numIn(f.monthly) > 0)) { A.formErr = '매달 넣으려면 월 납입액을 적어 주세요'; host.render(); return; }
-    if (f.mkFixed && !f.ffrom) { A.formErr = '매달 돈이 나갈 계좌를 골라 주세요'; host.render(); return; }
+    if ((f.mkFixed && !f.hasOne || f.hasOne && f.fuse) && !(numIn(f.monthly) > 0)) { A.formErr = '매달 넣으려면 월 납입액을 적어 주세요'; host.render(); return; }
+    if ((f.mkFixed || f.hasOne) && !f.ffrom) { A.formErr = '매달 돈이 나갈 계좌를 골라 주세요'; host.render(); return; }
     if ((f.from && !/^\d{4}-\d{2}-\d{2}$/.test(f.from)) || (f.to && !/^\d{4}-\d{2}-\d{2}$/.test(f.to))) { A.formErr = '가입일·만기일은 2026-12-31 모양으로 적어 주세요'; host.render(); return; }
     var body = { r: f.r || 0, orig: f.orig, name: f.name, kind: f.kind, group: f.group, owner: f.owner, bank: f.bank, rate: f.rate === '' ? null : numIn(f.rate), from: f.from, to: f.to, monthly: numIn(f.monthly) };
-    if (f.mkFixed) body.fixed = { day: numIn(f.fday), from: f.ffrom };
+    if (f.mkFixed && !f.hasOne) body.fixed = { day: numIn(f.fday), from: f.ffrom };
+    if (f.hasOne) {
+      var dd = numIn(f.fday);
+      if (!(dd >= 1 && dd <= 31)) { A.formErr = '매달 날짜(일)를 1~31로 적어 주세요'; host.render(); return; }
+      body.fixedEdit = { use: !!f.fuse, day: dd, from: f.ffrom };
+    }
     A.busy = '저장'; A.formErr = ''; host.render();
     api('accountSave', body).then(function (d) {
       A.data = d; A.form = null; A.msg = (f.r ? d.saved.name + '을(를) 고쳤어요' : d.saved.name + '을(를) 설정 탭 ' + d.saved.r + '행에 추가했어요') + (d.saved.notes.length ? ' · ' + d.saved.notes.join(' · ') : '');
@@ -833,6 +843,7 @@
     else if (a === 'aedit') {
       var x = A.data.items.filter(function (y) { return String(y.r) === k; })[0]; if (!x) return true;
       A.form = { r: x.r, orig: x.name, name: x.name, group: x.group, kind: x.kind, owner: x.owner, bank: x.bank, rate: x.rate == null ? '' : String(Math.round(x.rate * 10000) / 100), from: x.from, to: x.to, monthly: x.monthly == null ? '' : comma(x.monthly), mkFixed: false, fday: x.from ? String(Number(x.from.slice(8, 10))) : '25' };
+      if (x.fixed.length === 1) { A.form.fuse = !!x.fixed[0].use; A.form.fday = String(x.fixed[0].day || ''); A.form.ffrom = x.fixed[0].o; A.form.fdayTouched = true; A.form.hasOne = true; }
       A.msg = ''; A.formErr = ''; host.render(); window.scrollTo(0, 0);
     }
     else if (a === 'aclose') { A.form = null; host.render(); }

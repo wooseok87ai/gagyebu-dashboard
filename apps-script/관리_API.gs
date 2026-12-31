@@ -753,12 +753,24 @@ function admAccountSave_(ss, body) {
       if (slot) { inv.getRange(slot, 2).setValue(name); note.push('투자금 관리 표에도 넣었어요'); } else note.push('투자금 관리 표에 빈 줄이 없어 넣지 못했어요');
     }
   }
-  // 매달 넣는 돈이면 고정 내역에 저축/투자 줄 (새로 만들 때, 또는 아직 없을 때)
-  var fxRes = null;
-  if (o.fixed && monthly > 0) {
+  // 고정 내역의 저축/투자 줄 (입금 계좌 = 이 계좌): 하나면 같이 맞추고, 없으면 원할 때 새로 만들고, 여럿이면 건드리지 않아요
+  var mine = admFixedList_(ss).items.filter(function (f) { return f.i === name && f.t === '저축/투자'; });
+  if (mine.length > 1) { if (o.fixedEdit || o.fixed) note.push('고정 내역에 이 계좌 줄이 ' + mine.length + '개라 고정 내역 화면에서 직접 고쳐 주세요'); }
+  else if (mine.length === 1 && (o.fixedEdit || (monthly > 0 && Number(mine[0].a) !== monthly))) {
+    var f0 = mine[0], fe = o.fixedEdit || {}, row = {};
+    ADM_FX.forEach(function (k) { row[k] = f0[k]; });
+    row.r = f0.r;
+    if ('use' in fe) row.use = fe.use === true;
+    if (fe.day) row.day = Math.round(Number(fe.day));
+    if (fe.from) row.o = String(fe.from);
+    if (monthly > 0) row.a = monthly;
+    admFixedSave_(ss, { rows: [row] });
+    note.push('고정 내역 줄도 맞췄어요 (' + (row.use ? '켜짐' : '꺼짐') + ', 매달 ' + row.day + '일 ' + Math.round(Number(row.a) || 0).toLocaleString() + '원, ' + row.o + '에서)');
+  }
+  if (!mine.length && o.fixed && monthly > 0) {
     var day = Math.round(Number(o.fixed.day)) || (from ? from.getDate() : 25);
     if (!String(o.fixed.from || '')) return { ok: false, error: '매달 돈이 나갈 계좌를 골라 주세요' };
-    fxRes = admFixedSave_(ss, { rows: [{ r: 0, use: true, day: day, t: '저축/투자', c: '', s: '', n: name + ' 납입', a: monthly, p: '', o: o.fixed.from, i: name, l: '', m: '' }] });
+    admFixedSave_(ss, { rows: [{ r: 0, use: true, day: day, t: '저축/투자', c: '', s: '', n: name + ' 납입', a: monthly, p: '', o: o.fixed.from, i: name, l: '', m: '' }] });
     note.push('고정 내역에 매달 ' + day + '일 ' + Math.round(monthly).toLocaleString() + '원 줄을 넣었어요');
   }
   SpreadsheetApp.flush();
