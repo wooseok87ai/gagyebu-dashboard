@@ -242,7 +242,7 @@
     return header('한눈에', '', yearSelect()) + kpis +
       '<div class="pc-grid g21">' + card(h2('자산 구성 추이', esc(mo.labels[0] || '') + ' ~ ' + esc(mo.labels[li] || '') + ' · 그래프를 짚으면 그달 값') + chart) + card(h2('자산 구성', esc(mo.labels[li] || '') + ' 기준') + comp) + '</div>' +
       '<div class="pc-grid g21">' + card(h2('월별 수입 · 지출 · 저축', y + '년') + bars) + card(todoCard(), 'tight') + '</div>' +
-      '<div class="pc-grid g111">' + card(catHtml) + card(investCard(false)) + card(duesCard(), 'tight') + '</div>';
+      '<div class="pc-grid g111">' + card(catHtml) + card(investCard()) + card(duesCard(), 'tight') + '</div>';
   }
 
   function todoCard() {
@@ -275,19 +275,19 @@
         (x[3] ? '<a href="' + x[3][0] + '">' + esc(x[3][1]) + '</a>' : '') + '</div>';
     }).join('');
   }
-  function investCard(full) {
-    var acc = (D().invest && D().invest.accounts) || [];
-    if (!acc.length) return h2('투자·연금 수익률', '') + '<p class="note">투자금 관리 탭에 계좌가 없어요.</p>';
+  // 계좌별 수익률은 폴리오에서 본다. 여기에는 합계와, 폴리오에 없는 계좌만 남긴다
+  function investCard() {
+    var iv = D().invest || {}, k = iv.kpi || {}, acc = iv.accounts || [], rest = H.notInFolio(D());
+    if (!acc.length) return h2('투자·연금', '') + '<p class="note">투자금 관리 탭에 계좌가 없어요.</p>';
     var newest = acc.reduce(function (s, a) { return a.asOf > s ? a.asOf : s; }, '');
-    return h2(full ? '투자·연금 계좌' : '투자·연금 수익률', newest ? Number(newest.slice(5, 7)) + '월 ' + Number(newest.slice(8)) + '일 평가 기준' : '') +
-      '<table class="pc-tbl"><thead><tr><th>계좌</th>' + (full ? '<th class="num">원금</th>' : '') + '<th class="num">평가액</th><th class="num">손익</th><th class="num">수익률</th>' + (full ? '<th class="num">평가일</th>' : '') + '</tr></thead><tbody>' +
-      acc.map(function (a) {
-        var old = a.asOf && newest && a.asOf < newest;
-        return '<tr><td>' + esc(a.name) + (full ? '' : '<div class="tiny">' + esc(a.owner) + '</div>') + '</td>' + (full ? '<td class="num muted">' + man(a.principal) + '</td>' : '') +
-          '<td class="num b">' + man(a.value) + '</td><td class="num ' + upc(a.gain) + '">' + sgn(a.gain) + '</td><td class="num b ' + upc(a.gain) + '">' + (a.rate != null ? (a.rate >= 0 ? '+' : '') + (a.rate * 100).toFixed(1) + '%' : '-') + '</td>' +
-          (full ? '<td class="num ' + (old ? 'warnc' : 'muted') + '">' + (a.asOf ? esc(a.asOf.slice(5).replace('-', '/')) : '-') + '</td>' : '') + '</tr>';
-      }).join('') + '</tbody></table>' +
-      (full && acc.some(function (a) { return a.asOf && a.asOf < newest; }) ? '<p class="note warnc">평가일이 다른 계좌보다 이른 곳은 최근 평가액이 아직 없어요.</p>' : '');
+    var rate = function (v) { return typeof v === 'number' ? (v >= 0 ? '+' : '') + (v * 100).toFixed(1) + '%' : '-'; };
+    return h2('투자·연금', newest ? Number(newest.slice(5, 7)) + '월 ' + Number(newest.slice(8)) + '일 평가 기준' : '') +
+      '<table class="pc-tbl"><thead><tr><th>계좌</th><th class="num">평가액</th><th class="num">손익</th><th class="num">수익률</th></tr></thead><tbody>' +
+      '<tr><td class="b">합계<div class="tiny">원금 ' + man(k.principal) + '</div></td><td class="num b">' + man(k.value) + '</td><td class="num ' + upc(k.gain) + '">' + sgn(k.gain) + '</td><td class="num b ' + upc(k.gain) + '">' + rate(k.rate) + '</td></tr>' +
+      rest.map(function (a) {
+        var old = a.asOf && a.asOf < newest;
+        return '<tr><td>' + esc(a.name) + '<div class="tiny">폴리오에 없음' + (old ? '<br>' + esc(a.asOf.slice(5).replace('-', '/')) + ' 평가' : '') + '</div></td><td class="num">' + man(a.value) + '</td><td class="num ' + upc(a.gain) + '">' + sgn(a.gain) + '</td><td class="num ' + upc(a.gain) + '">' + rate(a.rate) + '</td></tr>';
+      }).join('') + '</tbody></table><a class="folio-link" href="' + H.FOLIO + '">폴리오에서 계좌별로 보기</a>';
   }
   function duesCard() {
     var d = D(), du = d.dues || { items: [] }, st = d.settle;
@@ -460,7 +460,7 @@
 
     return header('자산·투자', '', yearSelectNone()) + kpis +
       card(h2('계좌별 월말 잔액', esc((mo.labels[0] || '') + ' ~ ' + (mo.labels[li] || '')) + ' · 만 원') + table) +
-      '<div class="pc-grid g211">' + card(investCard(true)) + card(yearly) + card(save, 'tight') + '</div>';
+      '<div class="pc-grid g211">' + card(investCard()) + card(yearly) + card(save, 'tight') + '</div>';
   }
   function yearSelectNone() { return ''; }
 

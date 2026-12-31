@@ -283,3 +283,6 @@ main.wide .lc .tip{flex-direction:column;align-items:flex-start;gap:2px}
 .acc-form .cell-sel.plain{max-width:none;width:180px;height:32px}
 .acc-form .cell-in{height:32px}
 .acc-form .fixbox{display:flex;flex-direction:column;gap:8px;background:#F7F8FA;border-radius:10px;padding:10px 12px}
+
+/* 폴리오로 가는 링크 */
+.folio-link{display:inline-flex;align-items:center;align-self:flex-start;min-height:36px;padding:0 14px;border-radius:10px;border:1px solid #D1D5DB;background:#FFFFFF;color:#1F2328;font-size:13px;font-weight:700;text-decoration:none}

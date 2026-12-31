@@ -18,6 +18,14 @@
     openOther: {}
   };
 
+  // 투자 계좌의 자세한 수익률은 같은 사이트의 폴리오가 맡는다.
+  // 폴리오에 있는 계좌는 두 곳의 이름을 똑같이 맞춰 두었고, 아직 없는 계좌만 이름 앞에 사람 이름이 붙어 있다
+  var FOLIO = '../stock-note/';
+  function notInFolio(d) {
+    var names = (d.users || []).map(function (u) { return u.name; }).filter(function (n) { return n && n !== '공동'; });
+    return ((d.invest && d.invest.accounts) || []).filter(function (a) { return names.some(function (n) { return a.name.indexOf(n + ' ') === 0; }); });
+  }
+
   /* ---------- 저장 ---------- */
   function load(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } }
   function save(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* 용량 초과 등은 무시 */ } }
@@ -366,7 +374,7 @@
     var debtTotal = kpi['부채'] ? kpi['부채'].value : (d.debts ? d.debts.total : 0);
 
     var sav = (d.savings || []).map(function (a) { return item(a.name, [a.owner, a.kind, a.rate ? '금리 ' + pct(a.rate, 2) : ''].filter(Boolean).join(' · '), won(a.balance)); }).join('');
-    var inv = (d.invest.accounts || []).map(function (a) { return item(a.name, [a.owner, a.rate != null ? '수익률 ' + (a.rate >= 0 ? '+' : '') + pct(a.rate, 1) : '', a.asOf ? a.asOf.slice(5).replace('-', '/') + ' 평가' : ''].filter(Boolean).join(' · '), won(a.value)); }).join('');
+    var inv = notInFolio(d).map(function (a) { return item(a.name, [a.owner, a.rate != null ? '수익률 ' + (a.rate >= 0 ? '+' : '') + pct(a.rate, 1) : '', a.asOf ? a.asOf.slice(5).replace('-', '/') + ' 평가' : ''].filter(Boolean).join(' · '), won(a.value)); }).join('');
     var ik = d.invest.kpi || {};
     var debts = (d.debts.items || []).map(function (x) { return item(x.name, [x.owner, x.kind].filter(Boolean).join(' · '), won(x.balance != null ? x.balance : x.principal)); }).join('');
 
@@ -376,7 +384,9 @@
       chipsHtml + '<div class="big">' + man(net, true) + '</div>' + (sub ? '<div class="muted ' + (/[−-]/.test(sub.split('대비 ')[1] || '') ? 'down' : 'up') + '">' + esc(sub) + '</div>' : '') + chart + '</section>' +
       '<section class="card" style="gap:8px"><div class="row"><h2>자산 구성</h2><span class="muted">총자산 ' + man(total) + '</span></div>' + comp +
       '<div class="catrow divider" style="grid-template-columns:12px 1fr auto"><span class="sq" style="border:1.5px solid #1D4ED8"></span><span>부채</span><span class="amt debt-c">−' + man(debtTotal) + '</span></div></section>' +
-      (inv ? '<section class="card" style="gap:0"><div class="row" style="margin-bottom:4px"><h2>투자</h2><span class="muted">' + (ik.rate != null && ik.rate !== '' ? '누적 수익률 ' + (typeof ik.rate === 'number' ? pct(ik.rate, 1) : esc(ik.rate)) : '') + '</span></div><div class="list">' + inv + '</div></section>' : '') +
+      (ik.value ? '<section class="card" style="gap:8px"><div class="row" style="align-items:center"><h2>투자·연금</h2><a class="folio-link" href="' + FOLIO + '">폴리오에서 보기</a></div>' +
+        '<div class="row"><b>' + won(ik.value) + '</b><span class="' + (ik.gain < 0 ? 'down' : 'up') + '">' + manSigned(ik.gain) + (typeof ik.rate === 'number' ? ' (' + pct(ik.rate, 1) + ')' : '') + '</span></div>' +
+        (inv ? '<div class="divider"><div class="tiny">폴리오에 없는 계좌</div><div class="list">' + inv + '</div></div>' : '') + '</section>' : '') +
       (sav ? '<section class="card" style="gap:0"><h2 style="margin-bottom:4px">예·적금</h2><div class="list">' + sav + '</div></section>' : '') +
       (debts ? '<section class="card" style="gap:0"><div class="row" style="margin-bottom:4px"><h2>부채</h2><span class="muted">' + man(debtTotal) + '</span></div><div class="list">' + debts + '</div></section>' : '');
   }
@@ -678,7 +688,7 @@
     history.replaceState(null, '', location.pathname + '#home');
   })();
 
-  if (window.PC) PC.init({ state: state, esc: esc, man: man, josa: josa, ymLabel: ymLabel, render: render, num: function (v) { return typeof v === 'number' ? v : Number(String(v || 0).replace(/[^0-9.-]/g, '')) || 0; }, isAdmin: function () { return !!(window.Admin && Admin.isAdmin()); } });
+  if (window.PC) PC.init({ FOLIO: FOLIO, notInFolio: notInFolio, state: state, esc: esc, man: man, josa: josa, ymLabel: ymLabel, render: render, num: function (v) { return typeof v === 'number' ? v : Number(String(v || 0).replace(/[^0-9.-]/g, '')) || 0; }, isAdmin: function () { return !!(window.Admin && Admin.isAdmin()); } });
   if (window.Admin) Admin.init({ conf: function () { return state.conf; }, render: render, refresh: refresh, esc: esc, closeSetup: function () { setupOpen = false; } });
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(function () {});
   render();
