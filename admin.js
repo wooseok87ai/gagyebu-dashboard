@@ -319,7 +319,9 @@
       .then(function () { V.busy = ''; host.render(); });
   }
   function fo() { return (V.data && V.data.folio) || { linked: false, names: [], map: {}, byFolio: {} }; }
-  function fMap(it) { return fo().map[it.acct] || ''; }
+  // 짝을 정한 적이 없으면 이름이 같은 폴리오 계좌를 쓴다. 일부러 '직접 적기'를 고른 계좌는 HAND로 적어 둔다
+  var HAND = '직접';
+  function fMap(it) { var F0 = fo(), m = F0.map[it.acct]; return m === HAND ? '' : m || ((F0.names || []).indexOf(it.acct) >= 0 ? it.acct : ''); }
   function fVal(it) { var m = fMap(it); return m ? ((fo().byFolio || {})[m] || {})[V.month] || null : null; }
   function vEnd() { return (V.data.ends || {})[V.month] || ''; }
   // 고른 달의 저장된 값(cur)과 그 전 마지막 값(prev): 받아 둔 기록에서 바로 계산
@@ -420,8 +422,8 @@
       .catch(function (e) { V.folioErr = e.message; V.busy = ''; host.render(); });
   }
   function folioMap(acct, name) {
-    var m = {}; m[acct] = name;
-    V.data.folio.map[acct] = name; if (!name) delete V.data.folio.map[acct];
+    var m = {}; m[acct] = name || HAND;
+    V.data.folio.map[acct] = m[acct];
     if (V.edit[acct]) delete V.edit[acct];
     host.render();
     api('folioMap', { map: m })
