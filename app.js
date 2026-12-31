@@ -55,7 +55,7 @@
   /* ---------- 데이터 받기 ---------- */
   function refresh(fresh) {
     if (!state.conf || state.loading) return;
-    state.loading = true; state.error = ''; render();
+    state.loading = true; state.error = ''; redraw();
     var url = state.conf.url + (state.conf.url.indexOf('?') < 0 ? '?' : '&') + 'key=' + encodeURIComponent(state.conf.key) + (fresh ? '&fresh=1' : '');
     fetch(url, { redirect: 'follow' })
       .then(function (r) { if (!r.ok) throw new Error('응답 ' + r.status); return r.json(); })
@@ -65,8 +65,10 @@
         if (!state.month || !d.ledger.months[state.month]) state.month = d.ledger.latestMonth;
       })
       .catch(function (e) { state.error = navigator.onLine === false ? '인터넷에 연결되어 있지 않아요. 마지막으로 받은 숫자를 보여 드려요.' : '새 숫자를 받지 못했어요 (' + e.message + ')'; })
-      .then(function () { state.loading = false; render(); });
+      .then(function () { state.loading = false; redraw(); });
   }
+  // 관리 화면은 이 숫자를 쓰지 않으니 다시 그리지 않음 (적던 글자가 사라지지 않게)
+  function redraw() { if (!setupOpen && window.Admin && Admin.on() && Admin.routes.indexOf(route) >= 0) return; render(); }
 
   /* ---------- 화면 공통 ---------- */
   function top(title) {
@@ -557,13 +559,14 @@
     else if (act === 'who') { state.who = t.getAttribute('data-who'); render(); }
     else if (act === 'wview') { state.wealthView = t.getAttribute('data-v'); render(); }
     else if (act === 'forget') {
-      localStorage.removeItem(LS_CONF); localStorage.removeItem(LS_DATA);
+      localStorage.removeItem(LS_CONF); localStorage.removeItem(LS_DATA); if (window.Admin) Admin.forget();
       state.conf = null; state.data = null; setupOpen = false; render();
     } else if (act === 'save') {
       var url = document.getElementById('f-url').value.trim();
       var key = document.getElementById('f-key').value.trim();
       if (!/^https:\/\/script\.google(usercontent)?\.com\//.test(url) || !key) { setupError = '스크립트 주소(https://script.google.com/…/exec)와 접속 키를 확인해 주세요.'; render(); return; }
       setupError = '';
+      if (window.Admin && (!state.conf || state.conf.url !== url)) Admin.forget();   // 다른 시트로 바꾸면 받아 둔 관리 내용은 버림
       state.conf = { url: url, key: key }; save(LS_CONF, state.conf); setupOpen = false; state.data = null; render(); refresh(true);
     }
   });

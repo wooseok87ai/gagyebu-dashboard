@@ -291,3 +291,10 @@ main.wide .lc .tip{flex-direction:column;align-items:flex-start;gap:2px}
 .mbtns{display:inline-flex;gap:4px;margin-right:8px}
 .tbl .mbtns .btn.sm{height:28px;min-height:28px;padding:0 10px;font-size:12px}
 #mform .cell-in{width:180px}
+/* 분류·결제수단 */
+.catgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px;align-items:start}
+.catcard{display:flex;flex-direction:column;gap:10px}
+.catcard .chip{cursor:pointer}
+.catname{border:0;background:none;padding:0;font:inherit;font-size:15px;font-weight:700;color:#1F2328;cursor:pointer}
+.catname:hover{text-decoration:underline}
+.chip.addsub{border-style:dashed;color:#6B7280}
