@@ -26,13 +26,15 @@ function doPost(e) {
   if (!expected || body.key !== expected) return admOut_({ ok: false, error: 'unauthorized' });
   var lock = LockService.getScriptLock();
   try {
-    if (['ping', 'history', 'vals', 'ledgerList', 'accounts'].indexOf(body.action) < 0) lock.waitLock(30000);
+    if (['ping', 'history', 'vals', 'ledgerList', 'accounts', 'manualOpen'].indexOf(body.action) < 0) lock.waitLock(30000);
     var ss = SpreadsheetApp.getActiveSpreadsheet();
     var res;
     switch (body.action) {
       case 'ping': res = { ok: true }; break;
       case 'preview': res = admPreview_(ss, body); break;
       case 'insert': res = admInsert_(ss, body); break;
+      case 'manualOpen': res = admManualOpen_(ss); break;
+      case 'manualInsert': res = admManualInsert_(ss, body); break;
       case 'cancel': admClearImport_(ss); PropertiesService.getScriptProperties().deleteProperty('ADM_PENDING'); res = { ok: true }; break;
       case 'history': res = admHistory_(ss); break;
       case 'undo': res = admUndo_(ss, body); break;
@@ -237,6 +239,8 @@ function admInsert_(ss, body) {
   var pend = JSON.parse(props.getProperty('ADM_PENDING') || 'null');
   if (!pend || pend.id !== body.id) return { ok: false, error: '미리보기가 바뀌었어요. 파일을 다시 올려 주세요.' };
   var tz = admTz_(ss), ap = ss.getSheetByName(ADM.IMPORT);
+  var man = admManualLines_(body.manual);   // 화면에서 직접 추가한 줄 (잘못된 줄이 있으면 아무것도 쓰기 전에 멈춤)
+  if (man.error) return { ok: false, error: man.error };
 
   // 1) 고친 칸을 앱 가져오기 정리 결과에 적음 (시트에서 손으로 고치는 것과 같음)
   (body.edits || []).forEach(function (e) {
@@ -260,19 +264,71 @@ function admInsert_(ss, body) {
   if (flagged.length) return { ok: false, error: '확인 필요 ' + flagged.length + '줄이 남아 있어요 (' + flagged.map(function (o) { return o.d.slice(5) + ' ' + o.n + ': ' + o.flag; }).slice(0, 3).join(', ') + ')', flagged: flagged.map(function (o) { return { r: o.r, flag: o.flag }; }) };
   var appLines = chosen.map(function (o) { return o.line; });
   var fixed = admFixed_(ss).filter(function (o) { return !skipFixed[o.r]; }).map(function (o) { return o.line; });
+  var dups = admManualDups_(ss, man, appLines.concat(fixed));
+  if (dups) return dups;
+  appLines = appLines.concat(man.lines);
   var ref = body.noRefund ? { rows: [], noAcct: 0 } : admRefunds_(ss, appLines);
   var all = appLines.concat(ref.rows, fixed);
   if (!all.length) return { ok: false, error: '넣을 줄이 없어요' };
 
   // 3) 가계부 기록 맨 아래에 날짜순으로 + M열에 묶음 표시, 앱 가져오기 비우기 + 기록 남기기
   var skipped = got.rows.length - chosen.length + got.bad.length;
-  var put = admAppend_(ss, all, pend.id, pend.file, appLines.length, ref.rows.length + fixed.length, skipped, got.ledgerLast);
+  var file = pend.file + (man.lines.length ? ' + 직접 추가 ' + man.lines.length + '줄' : '');
+  var put = admAppend_(ss, all, pend.id, file, appLines.length, ref.rows.length + fixed.length, skipped, got.ledgerLast);
   if (!put.ok) return put;
   var start = put.start, end = put.end, sums = put.sums;
   admClearImport_(ss);
   props.deleteProperty('ADM_PENDING');
   admDashCacheClear_();
-  return { ok: true, id: pend.id, file: pend.file, start: start, end: end, count: all.length, app: appLines.length, auto: ref.rows.length + fixed.length, skipped: skipped, noAcct: ref.noAcct, sums: sums };
+  return { ok: true, id: pend.id, file: file, start: start, end: end, count: all.length, app: appLines.length, auto: ref.rows.length + fixed.length, skipped: skipped, noAcct: ref.noAcct, sums: sums };
+}
+
+// ---------- 직접 추가 (파일에서 빠진 몇 건을 화면에서 적어 넣기) ----------
+function admLineKey_(l, tz) { return admYmd_(l[0], tz) + '|' + l[1] + '|' + Number(l[5]) + '|' + String(l[4]).replace(/^'(?=[=+@])/, '').trim(); }   // 수식 방지용 따옴표는 빼고 비교
+function admLedgerKeys_(ss) {
+  var tz = admTz_(ss), last = admLedgerLast_(ss);
+  if (last < ADM.L_FIRST) return [];
+  return ss.getSheetByName(ADM.LEDGER).getRange(ADM.L_FIRST, 2, last - ADM.L_FIRST + 1, 6).getValues()
+    .filter(function (v) { return v[0] !== '' && v[0] != null; }).map(function (v) { return admLineKey_(v, tz); });
+}
+// 시트를 읽기만 함: 고를 값, 이미 있는 내역, 회비 환급을 미리 보여 줄 때 쓰는 계좌
+function admManualOpen_(ss) {
+  var keep = {}, pay = {}, du = ss.getSheetByName('회비 관리');
+  if (du) du.getRange('B9:C23').getValues().forEach(function (v) { if (v[0] !== '') keep[v[0]] = String(v[1]); });
+  ss.getSheetByName('설정').getRange('B14:E33').getValues().forEach(function (v) { if (v[0] !== '') pay[v[0]] = String(v[3]); });
+  return { ok: true, options: admMoreOptions_(ss), keep: keep, pay: pay, have: admLedgerKeys_(ss), ledgerNext: admLedgerLast_(ss) + 1 };
+}
+function admManualLines_(rows) {
+  var out = { lines: [], force: [], error: '' };
+  (rows || []).forEach(function (o, i) {
+    var d = admDateIn_(o.d), a = admNum_(o.a), t = String(o.t || '');
+    if (!d || !a || ADM2.TYPES.indexOf(t) < 0) { out.error = out.error || '직접 추가한 ' + (i + 1) + '번째 줄의 날짜·구분·금액을 확인해 주세요'; return; }
+    out.lines.push([d, t, admTxt_(o.c), admTxt_(o.s), admTxt_(o.n), a, admTxt_(o.p), admTxt_(o.o), admTxt_(o.i), admTxt_(o.l), admTxt_(o.m)]);
+    out.force.push(o.force === true);
+  });
+  return out;
+}
+// 이미 있는 내역과 같은 줄은 '그래도 넣기'로 고른 것만 통과
+function admManualDups_(ss, man, others) {
+  if (!man.lines.length) return null;
+  var tz = admTz_(ss), have = {}, dups = [];
+  admLedgerKeys_(ss).forEach(function (k) { have[k] = true; });
+  others.forEach(function (l) { have[admLineKey_(l, tz)] = true; });
+  man.lines.forEach(function (l, i) { if (!man.force[i] && have[admLineKey_(l, tz)]) dups.push(i); });
+  return dups.length ? { ok: false, error: '직접 추가한 줄 중 ' + dups.length + '줄이 이미 있는 내역이에요', dups: dups } : null;
+}
+// 파일 없이 직접 추가한 줄만 넣기. '앱 가져오기' 탭과 올리던 파일은 건드리지 않아요.
+function admManualInsert_(ss, body) {
+  var man = admManualLines_(body.manual);
+  if (man.error) return { ok: false, error: man.error };
+  if (!man.lines.length) return { ok: false, error: '넣을 줄이 없어요' };
+  var dups = admManualDups_(ss, man, []);
+  if (dups) return dups;
+  var ref = admRefunds_(ss, man.lines), all = man.lines.concat(ref.rows), id = admBatchId_(ss);
+  var put = admAppend_(ss, all, id, '직접 추가', man.lines.length, ref.rows.length, 0);
+  if (!put.ok) return put;
+  admDashCacheClear_();
+  return { ok: true, id: id, file: '직접 추가', start: put.start, end: put.end, count: all.length, app: man.lines.length, auto: ref.rows.length, skipped: 0, noAcct: ref.noAcct, sums: put.sums };
 }
 
 // 가계부 기록 맨 아래에 줄을 날짜순으로 넣고, M열에 묶음 표시 + '앱 기록'에 한 줄 남김 (되돌리기 단위)

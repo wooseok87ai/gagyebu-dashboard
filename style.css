@@ -286,3 +286,8 @@ main.wide .lc .tip{flex-direction:column;align-items:flex-start;gap:2px}
 
 /* 폴리오로 가는 링크 */
 .folio-link{display:inline-flex;align-items:center;align-self:flex-start;min-height:36px;padding:0 14px;border-radius:10px;border:1px solid #D1D5DB;background:#FFFFFF;color:#1F2328;font-size:13px;font-weight:700;text-decoration:none}
+
+/* 직접 추가 */
+.mbtns{display:inline-flex;gap:4px;margin-right:8px}
+.tbl .mbtns .btn.sm{height:28px;min-height:28px;padding:0 10px;font-size:12px}
+#mform .cell-in{width:180px}
