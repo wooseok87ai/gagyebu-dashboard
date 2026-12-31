@@ -90,7 +90,7 @@
     var last = -1; for (var i = 0; i < n; i++) if (layers.some(function (L) { return L.vals[i] != null; })) last = i;
     if (last < 1) return '<p class="note">추이를 그릴 만큼 기록이 아직 없어요.</p>';
     var tops = [], hi = 0;
-    for (var k = 0; k <= last; k++) { var t = 0; layers.forEach(function (L) { t += L.vals[k] || 0; }); tops.push(t); hi = Math.max(hi, t, lineVals[k] || 0); }
+    for (var k = 0; k <= last; k++) { var t = 0; layers.forEach(function (L) { t += L.vals[k] || 0; }); tops.push(t); hi = Math.max(hi, t, lineVals ? lineVals[k] || 0 : 0); }
     hi = niceMax(hi * 1.05);
     var X = function (i) { return 6 + i * (W - padR - 12) / Math.max(n - 1, 1); };
     var Y = function (v) { return 8 + (Hh - 16) * (1 - v / hi); };
@@ -135,10 +135,19 @@
       if (!any) s += '<rect x="' + x0.toFixed(1) + '" y="' + (Y(0) - 2).toFixed(1) + '" width="' + (sets.length * w - 2).toFixed(1) + '" height="2" fill="#E5E7EB"/>';
       s += '<text x="' + (4 + i * bw + bw / 2).toFixed(1) + '" y="' + (Hh + 14) + '" text-anchor="middle" font-size="11" fill="' + SUB + '"' + (opts.hl === i ? ' font-weight="700"' : '') + '>' + esc(l) + '</text>';
     });
-    return '<div class="chart"><svg viewBox="0 -4 ' + W + ' ' + (Hh + 22) + '" role="img" aria-label="' + esc(opts.aria || '') + '">' + s + '</svg></div>' +
+    var tip = [];
+    labels.forEach(function (l, i) {
+      var vs = sets.filter(function (S) { return S.vals[i] != null; });
+      if (!vs.length) return;
+      var top = Math.max.apply(null, vs.map(function (S) { return Math.max(S.vals[i], 0); }));
+      tip.push({ x: +(4 + i * bw + bw / 2).toFixed(1), y: +Y(top).toFixed(1), l: l + ' · ' + vs.slice(1).map(function (S) { return S.name + ' ' + man(S.vals[i]); }).join(' · '), v: vs[0].name + ' ' + man(vs[0].vals[i]) });
+    });
+    return '<div class="chart lc" data-tip="' + esc(JSON.stringify(tip)) + '" data-w="' + W + '" data-h="' + (Hh + 22) + '"><svg viewBox="0 -4 ' + W + ' ' + (Hh + 22) + '" role="img" aria-label="' + esc(opts.aria || '') + '">' + s +
+      '<line class="hl" x1="0" x2="0" y1="0" y2="' + Hh + '" stroke="#9CA3AF" stroke-dasharray="4 3" visibility="hidden"/><circle class="hd" r="0" visibility="hidden"/></svg><div class="tip" hidden></div></div>' +
       '<div class="legend">' + sets.map(function (S) { return '<span><i class="sw" style="background:' + S.color + '"></i>' + esc(S.name) + '</span>'; }).join('') + (opts.note ? '<span class="muted">' + esc(opts.note) + '</span>' : '') + '</div>';
   }
-  function twoLines(labels, a, b, names) {
+  function twoLines(labels, a, b, names, col) {
+    col = col || '#EA7A2C';
     var W = 560, Hh = 190, padR = 50, n = labels.length, hi = 0;
     a.concat(b).forEach(function (v) { hi = Math.max(hi, v || 0); });
     hi = niceMax(hi * 1.1);
@@ -149,12 +158,12 @@
       var pts = arr.map(function (v, i) { return v == null ? null : X(i).toFixed(1) + ',' + Y(v).toFixed(1); }).filter(Boolean);
       return pts.length > 1 ? '<polyline fill="none" ' + st + ' points="' + pts.join(' ') + '"/>' : '';
     };
-    s += pl(b, 'stroke="#9CA3AF" stroke-width="2" stroke-dasharray="5 4"') + pl(a, 'stroke="#EA7A2C" stroke-width="2.4"');
+    s += pl(b, 'stroke="#9CA3AF" stroke-width="2" stroke-dasharray="5 4"') + pl(a, 'stroke="' + col + '" stroke-width="2.4"');
     labels.forEach(function (l, i) { s += '<text x="' + X(i).toFixed(1) + '" y="' + (Hh + 14) + '" text-anchor="middle" font-size="11" fill="' + SUB + '">' + esc(l) + '</text>'; });
     var tip = labels.map(function (l, i) { var v = a[i] != null ? a[i] : 0; return { x: +X(i).toFixed(1), y: +Y(v).toFixed(1), l: l + (b[i] != null ? ' · ' + names[1] + ' ' + man(b[i]) : ''), v: names[0] + ' ' + (a[i] != null ? man(a[i]) : '-') }; });
     return '<div class="chart lc" data-tip="' + esc(JSON.stringify(tip)) + '" data-w="' + W + '" data-h="' + (Hh + 22) + '"><svg viewBox="0 -4 ' + W + ' ' + (Hh + 22) + '" role="img" aria-label="올해와 작년 비교">' + s +
       '<line class="hl" x1="0" x2="0" y1="0" y2="' + Hh + '" stroke="#16A34A" stroke-dasharray="4 3" visibility="hidden"/><circle class="hd" r="5" fill="#FFFFFF" stroke="#16A34A" stroke-width="2" visibility="hidden"/></svg><div class="tip" hidden></div></div>' +
-      '<div class="legend"><span><i class="sw" style="background:#EA7A2C"></i>' + esc(names[0]) + '</span><span><i class="sw" style="background:#9CA3AF"></i>' + esc(names[1]) + ' 같은 달</span></div>';
+      '<div class="legend"><span><i class="sw" style="background:' + col + '"></i>' + esc(names[0]) + '</span><span><i class="sw" style="background:#9CA3AF"></i>' + esc(names[1]) + ' 같은 달</span></div>';
   }
 
   /* ---------- 연간 집계 ---------- */
@@ -221,7 +230,7 @@
     // 월별 수입·지출·저축
     var ml = [], si = [], se = [], ss = [];
     for (var m = 1; m <= 12; m++) { ml.push(m + '월'); var b = Ys.byM[m - 1]; si.push(b ? b.income : null); se.push(b ? b.expense : null); ss.push(b ? b.saving : null); }
-    var bars = groupBars(ml, [{ name: '수입', color: '#3B6FD8', vals: si }, { name: '지출', color: '#EA7A2C', vals: se }, { name: '저축·투자', color: '#9CA3AF', vals: ss }], { hl: lm - 1, aria: '월별 수입 지출 저축', note: '막대에 마우스를 올리면 금액이 나와요' });
+    var bars = groupBars(ml, [{ name: '수입', color: '#22A05B', vals: si }, { name: '지출', color: '#EA7A2C', vals: se }, { name: '저축·투자', color: '#9CA3AF', vals: ss }], { hl: lm - 1, aria: '월별 수입 지출 저축', note: '그래프에 마우스를 올리면 그달 금액이 나와요' });
 
     // 올해 지출 카테고리
     var cats = Object.keys(Ys.exp).map(function (k) { return [k, Ys.exp[k]]; }).filter(function (x) { return x[1] > 0; }).sort(function (a, b) { return b[1] - a[1]; });
@@ -321,7 +330,7 @@
     cats.forEach(function (c) { Ys.byM.forEach(function (b) { if (b) mx = Math.max(mx, b[key][c] || 0); }); });
     var heat = function (v) {
       if (!v) return 'color:#D1D5DB';
-      var a = Math.min(1, v / (mx || 1)), base = inc ? [59, 111, 216] : [234, 122, 44];
+      var a = Math.min(1, v / (mx || 1)), base = inc ? [22, 150, 80] : [234, 122, 44];
       var r = Math.round(255 - (255 - base[0]) * a * 0.9), g = Math.round(255 - (255 - base[1]) * a * 0.9), b = Math.round(255 - (255 - base[2]) * a * 0.9);
       return 'background:rgb(' + r + ',' + g + ',' + b + ');color:' + (a > 0.62 ? '#FFFFFF' : INK);
     };
@@ -344,7 +353,7 @@
     var lab = mcols.map(function (m) { return m + '월'; });
     var a = Ys.byM.map(function (b) { return b ? (inc ? b.income : b.expense) : null; });
     var b2 = Pfull.byM.map(function (b) { return b ? (inc ? b.income : b.expense) : null; });
-    var cmp = Pfull.n ? twoLines(lab, a, b2, [y + '년', py + '년']) : '<p class="note">' + py + '년 기록이 없어서 비교할 수 없어요.</p>';
+    var cmp = Pfull.n ? twoLines(lab, a, b2, [y + '년', py + '년'], inc ? '#16A34A' : '#EA7A2C') : '<p class="note">' + py + '년 기록이 없어서 비교할 수 없어요.</p>';
 
     // 사람별 (그해 마지막 달)
     var users = whos.slice(1), ym = ymOf(y, lm), x = mOf(ym) || {};

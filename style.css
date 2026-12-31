@@ -19,7 +19,7 @@ button{font-family:inherit;color:inherit}
 .label{font-size:13px;color:#4B5563}
 .big{font-size:30px;font-weight:700;letter-spacing:-.5px;line-height:1.15}
 .up{color:#D92D20}.down{color:#1D4ED8}
-.inc{color:#1D4ED8}.exp{color:#B4541A}
+.inc{color:#15803D}.exp{color:#B4541A}
 .grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 8px}
 .grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .stat .label{font-size:12px}

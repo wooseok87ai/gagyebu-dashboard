@@ -104,7 +104,7 @@
     return arr;
   }
   var ORANGES = ['#B4541A', '#EA7A2C', '#F2A066', '#F6C29B', '#FADCC4', '#D1D5DB'];
-  var BLUES = ['#1D4ED8', '#93B4F5', '#C7D7FA', '#E5E7EB'];
+  var BLUES = ['#15803D', '#86CFA3', '#C6E9D3', '#E5E7EB'];   // 수입 = 초록 계열
 
   /* ---------- 차트 (SVG) ---------- */
   function lineChart(values, labels, opts) {
@@ -158,7 +158,7 @@
     var bars = months.map(function (ym, i) {
       var x = i * step + step / 2 - bw - 0.5, op = ym === sel ? 1 : 0.45;
       var ha = a[i] / top * H, hb = b[i] / top * H;
-      return '<rect x="' + x.toFixed(1) + '" y="' + (H - ha).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + ha.toFixed(1) + '" rx="2" fill="#2563EB" fill-opacity="' + op + '"/>' +
+      return '<rect x="' + x.toFixed(1) + '" y="' + (H - ha).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + ha.toFixed(1) + '" rx="2" fill="#16A34A" fill-opacity="' + op + '"/>' +
         '<rect x="' + (x + bw + 1).toFixed(1) + '" y="' + (H - hb).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + hb.toFixed(1) + '" rx="2" fill="#EA7A2C" fill-opacity="' + op + '"/>' +
         '<text x="' + (i * step + step / 2).toFixed(1) + '" y="' + (H + 14) + '" text-anchor="middle" font-size="10" fill="' + (ym === sel ? '#1F2328' : '#4B5563') + '" font-weight="' + (ym === sel ? 700 : 400) + '">' + Number(ym.slice(5)) + '</text>' +
         (monthData(ym) ? '<rect data-act="pickm" data-ym="' + ym + '" x="' + (i * step).toFixed(1) + '" y="-10" width="' + step.toFixed(1) + '" height="' + (H + 30) + '" fill="transparent" style="cursor:pointer"><title>' + Number(ym.slice(5)) + '월 보기</title></rect>' : '') +
@@ -306,7 +306,7 @@
 
     return top('수입·소비') + chips +
       '<section class="card"><div class="row"><h2>월별 수입과 지출</h2><span class="muted">' + yr + '년' + (state.who !== '함께' ? ' · ' + esc(state.who) : '') + '</span></div>' +
-      '<div class="legend" style="font-size:12px"><span><i class="sw" style="background:#2563EB"></i>수입</span><span><i class="sw" style="background:#EA7A2C"></i>지출</span></div>' +
+      '<div class="legend" style="font-size:12px"><span><i class="sw" style="background:#16A34A"></i>수입</span><span><i class="sw" style="background:#EA7A2C"></i>지출</span></div>' +
       barPair(months, inc, exp, ym, yr + '년 월별 수입과 지출') +
       '<div class="note" style="margin-top:-4px">막대를 누르면 그 달 내역이 아래에 나와요. <b style="color:#1F2328">선택 월: ' + Number(ym.slice(5)) + '월</b></div>' +
       '<div class="grid3 divider">' + stat(yr + '년 수입', man(yi), '', true) + stat(yr + '년 지출', man(ye), '', true) + stat(Number(ym.slice(5)) + '월 저축률', sr == null ? '-' : pct(sr), '', true) + '</div></section>' +
