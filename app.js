@@ -359,7 +359,7 @@
     }
     var groups = (A.groups || []).filter(function (g) { return ['총자산', '부채', '순자산'].indexOf(g.name) < 0 && g.now > 0; }).sort(function (a, b) { return b.now - a.now; });
     var total = kpi['총자산'] ? kpi['총자산'].value : groups.reduce(function (s, g) { return s + g.now; }, 0);
-    var GROUP_COL = { '부동산': '#B9A48A', '연금': '#7C5CC4', '투자': '#1B9AAA', '현금/예적금': '#E0B43C', '단기자산': '#94A3B8' }, greys = ['#D97BA6', '#6B8E5A', '#C08457', '#5C6B8A', '#A3A3A3'];
+    var GROUP_COL = { '부동산': '#BDB3A2', '연금': '#8A84B8', '투자': '#5E929B', '현금/예적금': '#CFAE76', '단기자산': '#A3AEBC' }, greys = ['#C99AAF', '#8FA383', '#C4A08A', '#8C96AD', '#B5B5B5'];
     var gc = function (g, i) { return GROUP_COL[g.name] || greys[i % greys.length]; };
     var comp = '<div class="bar" style="height:12px;margin:4px 0" aria-hidden="true">' + groups.map(function (g, i) { return '<span style="width:' + pct(g.now / (total || 1), 2) + ';background:' + gc(g, i) + '"></span>'; }).join('') + '</div>' +
       groups.map(function (g, i) { return '<div class="catrow" style="grid-template-columns:12px 1fr 44px auto"><span class="sq" style="background:' + gc(g, i) + '"></span><span>' + esc(g.name) + '</span><span class="pct">' + pct(g.now / (total || 1)) + '</span><span class="amt">' + man(g.now) + '</span></div>'; }).join('');

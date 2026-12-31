@@ -5,8 +5,8 @@
   var H = null;   // app.js 도우미: state, esc, man, comma, won, pct, josa, ymLabel, render, isAdmin
   var P = { year: '', kind: 'expense', aview: 'noRE' };
   var INK = '#1F2328', SUB = '#4B5563', MUTE = '#6B7280', LINE = '#EEF0F3';
-  var GCOL = ['#D97BA6', '#6B8E5A', '#C08457', '#5C6B8A', '#A3A3A3'];
-  var GROUP_COL = { '부동산': '#B9A48A', '연금': '#7C5CC4', '투자': '#1B9AAA', '현금/예적금': '#E0B43C', '단기자산': '#94A3B8' };
+  var GCOL = ['#C99AAF', '#8FA383', '#C4A08A', '#8C96AD', '#B5B5B5'];
+  var GROUP_COL = { '부동산': '#BDB3A2', '연금': '#8A84B8', '투자': '#5E929B', '현금/예적금': '#CFAE76', '단기자산': '#A3AEBC' };
   var SKIP = ['총자산', '부채', '순자산'];
 
   function esc(s) { return H.esc(s); }
@@ -100,7 +100,7 @@
       var top = base.map(function (v, i) { return v + (L.vals[i] || 0); });
       var pts = top.map(function (v, i) { return X(i).toFixed(1) + ',' + Y(v).toFixed(1); }).join(' ') + ' ' +
         base.map(function (v, i) { return X(i).toFixed(1) + ',' + Y(v).toFixed(1); }).reverse().join(' ');
-      s += '<polygon points="' + pts + '" fill="' + L.color + '" stroke="#FFFFFF" stroke-width="1"/>';
+      s += '<polygon points="' + pts + '" fill="' + L.color + '" fill-opacity="0.38" stroke="' + L.color + '" stroke-width="1.4" stroke-linejoin="round"/>';
       base = top;
     });
     if (lineVals) {
