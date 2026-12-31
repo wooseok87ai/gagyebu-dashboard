@@ -30,7 +30,7 @@
       .then(function (r) { if (!r.ok) throw new Error('응답 ' + r.status); return r.text(); })
       .then(function (t) {
         var d; try { d = JSON.parse(t); } catch (e) { throw new Error('스크립트에 관리 기능(관리_API.gs)이 아직 없거나 새 버전으로 배포되지 않았어요'); }
-        if (!d.ok) throw new Error(d.error === 'unauthorized' ? '관리자 키가 맞지 않아요' : d.error || '알 수 없는 응답');
+        if (!d.ok) throw Object.assign(new Error(d.error === 'unauthorized' ? '관리자 키가 맞지 않아요' : d.error || '알 수 없는 응답'), { data: d });
         return d;
       });
   }
@@ -74,7 +74,7 @@
       if (!rows.length) throw new Error('파일에서 내역을 찾지 못했어요');
       return api('preview', { file: file.name, rows: rows });
     }).then(function (d) {
-      S.pv = d; S.edits = {}; S.skip = {}; S.take = {}; S.skipFixed = {}; S.filter = 'all'; S.step = 'preview';
+      S.pv = d; S.edits = {}; S.skip = {}; S.take = {}; S.skipFixed = {}; S.filter = 'all'; S.step = 'preview'; mReset();
     }).catch(function (e) { S.err = e.message; })
       .then(function () { S.busy = ''; host.render(); });
   }
@@ -91,6 +91,12 @@
     return false;
   }
   function rowState(o) {
+    if (o.kind === 'manual') {
+      var du = mDup(o);
+      if (du && !o.force) return { k: 'skip', label: '건너뜀', why: du + ' 따로 쓴 내역이면 왼쪽 칸을 체크해 주세요' };
+      return { k: 'ok', label: '직접 추가', why: du ? '이미 있는 내역이지만 넣기로 했어요' : mNoAcct(o) ? '계좌를 몰라 회비 환급 줄은 못 만들어요' : '' };
+    }
+    if (o.kind === 'mrefund') return { k: 'auto', label: '자동 추가', why: '회비 사용 → 자동 환급' };
     if (o.kind === 'bad') return { k: 'skip', label: '건너뜀', why: '날짜나 금액을 못 읽었어요' };
     if (o.kind === 'excl') return { k: 'skip', label: '건너뜀', why: '넣지 않는 카테고리예요 (회비 환급 등)' };
     if (o.kind === 'refund') return { k: 'auto', label: '자동 추가', why: '회비 사용 → 자동 환급' };
@@ -113,7 +119,7 @@
       return { r: b.r, kind: 'bad', d: b.raw[0], t: b.raw[1], c: b.raw[4], s: '', n: b.raw[6] || b.raw[4], a: b.raw[7], p: b.raw[5], o: '', i: '', l: '', m: '' };
     });
     var app = p.rows.concat(bad).sort(function (x, y) { return (x.d || '') < (y.d || '') ? -1 : (x.d || '') > (y.d || '') ? 1 : x.r - y.r; });
-    return app.concat(p.refunds || [], p.fixed || []);
+    return M.rows.concat(app, mRefunds(), p.refunds || [], p.fixed || []);
   }
   function counts(rows) {
     var c = { all: rows.length, ok: 0, flag: 0, auto: 0, skip: 0 };
@@ -164,6 +170,7 @@
       '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></svg>' +
       (S.busy ? '<b>' + esc(S.busy) + '</b>' : '<b>CSV 파일을 여기로 끌어 놓거나 눌러서 골라 주세요</b><span>가계부 앱 › 내보내기에서 받은 파일 (날짜, 입금/출금, 입력자, 주체, 카테고리, 지불 방식, 메모, 금액)</span>') +
       '</label>' +
+      '<section class="card filecard"><div><b>파일 없이 몇 건만 넣을 때</b><span>빠진 내역을 직접 적어서 가계부 기록에 넣어요. 파일을 올린 뒤 미리보기에서도 추가할 수 있어요.</span></div><button class="btn ghost sm" data-adm="mstart"' + (S.busy ? ' disabled' : '') + '>직접 추가</button></section>' +
       '<p class="note">올리면 시트의 \'앱 가져오기\' 탭에 붙여 넣고 변환 결과를 읽어 와요. 그 탭에 붙여 둔 내용이 있었다면 이 파일로 바뀌어요. 입력 버튼을 누르기 전에는 가계부 기록이 바뀌지 않아요.</p>';
   }
   function sel(r, f, list, cur, ph) {
@@ -178,7 +185,7 @@
     var tile = function (k, label, n, sub) {
       return '<button class="tile' + (k === 'flag' && n ? ' warn' : '') + '" data-adm="filter" data-k="' + k + '" aria-pressed="' + (S.filter === k) + '"><span>' + esc(label) + '</span><b>' + comma(n) + '줄</b><small>' + esc(sub) + '</small></button>';
     };
-    var autoSub = '회비 환급 ' + (p.refunds || []).length + ' · 고정 내역 ' + (p.fixed || []).length;
+    var autoSub = '회비 환급 ' + ((p.refunds || []).length + mRefunds().length) + ' · 고정 내역 ' + (p.fixed || []).length;
     var tiles = '<div class="tiles">' +
       tile('ok', '넣을 줄', c.ok, '가계부 기록 ' + comma(p.ledgerNext) + '행부터') +
       tile('flag', '확인 필요', c.flag, c.flag ? '고쳐야 입력할 수 있어요' : '모두 확인했어요') +
@@ -196,8 +203,9 @@
       if (o.kind === 'app') box = '<input type="checkbox" data-adm="skip" data-r="' + o.r + '"' + (S.skip[o.r] ? '' : ' checked') + ' aria-label="이 줄 넣기">';
       else if (o.kind === 'dup') box = '<input type="checkbox" data-adm="take" data-r="' + o.r + '"' + (S.take[o.r] ? ' checked' : '') + ' aria-label="그래도 넣기">';
       else if (o.kind === 'fixed') box = '<input type="checkbox" data-adm="skipFixed" data-r="' + o.r + '"' + (S.skipFixed[o.r] ? '' : ' checked') + ' aria-label="고정 내역 넣기">';
+      else if (o.kind === 'manual' && mDup(o)) box = '<input type="checkbox" data-adm="mforce" data-k="' + o.k + '"' + (o.force ? ' checked' : '') + ' aria-label="그래도 넣기">';
       var editable = (o.kind === 'app' || (o.kind === 'dup' && S.take[o.r])) && o.flag;
-      var cCell = esc(val(o, 'c')), sCell = esc(val(o, 's')), payCell = esc(o.t === '수입' ? (o.i || '') : (o.p || o.o || '')), lCell = esc(val(o, 'l'));
+      var cCell = esc(val(o, 'c')), sCell = esc(val(o, 's')), payCell = esc(o.kind === 'manual' || o.kind === 'mrefund' ? [o.p, o.o, o.i].filter(Boolean).join(' → ') : o.t === '수입' ? (o.i || '') : (o.p || o.o || '')), lCell = esc(val(o, 'l'));
       if (editable && o.flag === '분류 확인') {
         var list = ((op.cats || {})[o.t] || []);
         var curC = ed(o.r, 'c') || '';
@@ -213,24 +221,161 @@
         '<td' + strike + '>' + esc(String(o.d || '').slice(5)) + '</td><td class="' + tc + '">' + esc(o.t) + '</td>' +
         '<td' + strike + '>' + cCell + '</td><td' + strike + '>' + sCell + '</td><td' + strike + '>' + esc(o.n) + '</td>' +
         '<td class="num"' + (st.k === 'skip' ? ' style="text-decoration:line-through;color:#9CA3AF"' : '') + '>' + (o.a === '' || o.a == null ? '' : comma(o.a)) + '</td>' +
-        '<td' + strike + '>' + payCell + '</td><td>' + lCell + '</td><td class="why ' + cls + '">' + esc(st.why) + '</td></tr>';
+        '<td' + strike + '>' + payCell + '</td><td>' + lCell + '</td><td class="why ' + cls + '">' + (o.kind === 'manual' ? '<span class="mbtns"><button class="btn ghost sm" data-adm="medit" data-k="' + o.k + '">고치기</button><button class="btn ghost sm" data-adm="mdel" data-k="' + o.k + '">빼기</button></span>' + esc([o.m, st.why].filter(Boolean).join(' · ')) : esc(st.why)) + '</td></tr>';
     }).join('');
     var table = '<div class="tbl-wrap"><table class="tbl"><thead><tr><th class="ck"></th><th>상태</th><th>날짜</th><th>구분</th><th>분류</th><th>소분류</th><th>내용</th><th class="num">금액</th><th>결제수단·계좌</th><th>연결</th><th>메모</th></tr></thead><tbody>' +
-      (body || '<tr><td colspan="11" class="empty">이 조건에 맞는 줄이 없어요</td></tr>') + '</tbody></table></div>';
+      (body || '<tr><td colspan="11" class="empty">' + (p.manual ? '위 칸에 적고 \'목록에 추가\'를 누르면 여기에 모여요' : '이 조건에 맞는 줄이 없어요') + '</td></tr>') + '</tbody></table></div>';
 
-    var canGo = c.flag === 0 && total > 0 && !S.busy;
-    var msg = c.flag ? '확인 필요 ' + c.flag + '줄을 고치면 입력할 수 있어요' : total ? '준비됐어요. ' + comma(total) + '줄을 넣을게요' : '넣을 줄이 없어요';
-    var foot = '<div class="adm-foot"><div><b>' + esc(msg) + '</b><span>입력하면 ' + comma(total) + '줄(넣을 줄 ' + c.ok + ' + 자동 추가 ' + c.auto + ')이 가계부 기록에 들어가요. 이 묶음은 나중에 통째로 되돌릴 수 있어요.' +
+    var draft = mDraft();
+    var canGo = c.flag === 0 && total > 0 && !S.busy && !draft;
+    var msg = draft ? '적고 있는 줄을 목록에 추가하거나 비워 주세요' : c.flag ? '확인 필요 ' + c.flag + '줄을 고치면 입력할 수 있어요' : total ? '준비됐어요. ' + comma(total) + '줄을 넣을게요' : '넣을 줄이 없어요';
+    var foot = '<div class="adm-foot" id="ufoot"><div><b>' + esc(msg) + '</b><span>입력하면 ' + comma(total) + '줄(넣을 줄 ' + c.ok + ' + 자동 추가 ' + c.auto + ')이 가계부 기록에 들어가요. 이 묶음은 나중에 통째로 되돌릴 수 있어요.' +
       (p.noAcct ? ' 회비 ' + p.noAcct + '건은 계좌를 몰라 환급 줄을 못 만들어요.' : '') + '</span></div>' +
       '<div class="foot-btns"><button class="btn ghost sm" data-adm="cancel"' + (S.busy ? ' disabled' : '') + '>취소</button>' +
       '<button class="btn sm" data-adm="insert"' + (canGo ? '' : ' disabled') + '>' + (S.busy ? '넣는 중…' : comma(total) + '줄 입력') + '</button></div></div>';
 
+    if (p.manual) return head('직접 추가', '파일 없이 빠진 내역을 적어서 가계부 기록에 넣어요.', 0) +
+      (S.err ? '<div class="banner" role="alert">' + esc(S.err) + '</div>' : '') + mCard() + table + foot + '<div style="height:80px"></div>';
     return head('가계부 올리기', '가계부 앱에서 내보낸 CSV를 올리면, 시트에 넣기 전에 바뀔 줄을 먼저 보여 줘요.', 2) +
       '<section class="card filecard"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8zM14 3v5h5M9 13h6M9 17h6"/></svg>' +
       '<div><b>' + esc(p.file) + '</b><span>' + comma(p.total) + '줄 · ' + esc(range) + '</span></div><button class="btn ghost sm" data-adm="cancel">다른 파일 올리기</button></section>' +
       (S.err ? '<div class="banner" role="alert">' + esc(S.err) + '</div>' : '') +
-      tiles + chips + table + foot;
+      tiles + mCard() + chips + table + foot + '<div style="height:80px"></div>';
   }
+
+  /* ---------- 직접 추가: 파일에서 빠진 몇 건 ---------- */
+  // rows = 목록에 모은 줄, base = 시트에서 읽은 고를 값·이미 있는 내역·회비 계좌
+  var M = { rows: [], open: false, form: null, base: null, have: {}, busy: false, err: '', formErr: '', seq: 0 };
+  function mReset() { M.rows = []; M.open = false; M.form = null; M.base = null; M.have = {}; M.err = ''; M.formErr = ''; }
+  function mKey(o) { return o.d + '|' + o.t + '|' + Number(o.a) + '|' + String(o.n).trim(); }
+  function mDup(o) {
+    var k = mKey(o), p = S.pv || {};
+    if (M.have[k]) return '가계부 기록에 이미 있어요.';
+    var same = function (x) { return mKey(x) === k && rowState(x).k !== 'skip'; };
+    if ((p.rows || []).some(same)) return '올린 파일에 이미 있어요.';
+    if ((p.fixed || []).some(same)) return '고정 내역에 이미 있어요.';
+    return '';
+  }
+  // 회비로 쓴 지출의 환급 이체: 스크립트 admRefunds_ 와 같은 규칙 (여기서는 미리 보여 주기만 해요)
+  function mRef(o) {
+    var b = M.base; if (!b || o.t !== '지출' || !o.l || !(o.l in b.keep)) return null;
+    return { from: b.keep[o.l], to: o.o || b.pay[o.p] || '' };
+  }
+  function mNoAcct(o) { var r = mRef(o); return !!(r && (!r.from || !r.to)); }
+  function mRefunds() {
+    var out = [];
+    M.rows.forEach(function (o) {
+      var r = mRef(o);
+      if (!r || !r.from || !r.to || r.from === r.to || rowState(o).k === 'skip') return;
+      out.push({ kind: 'mrefund', d: o.d, t: '이체', c: '', s: '', n: o.l + ' 환급 (' + o.n + ')', a: o.a, p: '', o: r.from, i: r.to, l: o.l, m: '' });
+    });
+    return out;
+  }
+  function mBlank(d, p) { return { k: '', d: d, t: '지출', c: '', s: '', n: '', a: '', p: p || '', o: '', i: '', l: '', m: '' }; }
+  function mToday() { var n = new Date(), z = function (x) { return (x < 10 ? '0' : '') + x; }; return n.getFullYear() + '-' + z(n.getMonth() + 1) + '-' + z(n.getDate()); }
+  function mDraft() { var f = M.open && M.form; return !!(f && (f.k || String(f.n).trim() || String(f.a).trim())); }
+  function mProblem(o) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(o.d)) return '날짜를 골라 주세요';
+    if (!numIn(o.a)) return '금액을 적어 주세요';
+    if (!String(o.n).trim() && !o.s) return '내용을 적어 주세요';
+    if ((o.t === '지출' || o.t === '수입') && !o.c) return '대분류를 골라 주세요';
+    if (o.t === '지출' && !o.p && !o.o) return '결제수단이나 출금 계좌를 골라 주세요';
+    if ((o.t === '저축/투자' || o.t === '이체') && !o.o) return '출금 계좌를 골라 주세요';
+    if ((o.t === '수입' || o.t === '저축/투자' || o.t === '이체') && !o.i) return '입금 계좌를 골라 주세요';
+    if (o.t === '부채상환' && !o.l) return '연결에서 갚는 부채를 골라 주세요';
+    return '';
+  }
+  function mOpen() {
+    M.open = true; M.err = ''; M.formErr = '';
+    if (!M.form) {
+      var ds = ((S.pv && S.pv.rows) || []).map(function (o) { return o.d; }).filter(Boolean).sort();
+      M.form = mBlank(ds.length ? ds[ds.length - 1] : mToday());
+    }
+    if (M.base || M.busy) { host.render(); return; }
+    var pv = S.pv; M.busy = true; host.render();
+    api('manualOpen').then(function (d) {
+      if (S.pv !== pv) return;
+      M.base = d; M.have = {}; d.have.forEach(function (k) { M.have[k] = true; });
+      if (pv.manual) pv.ledgerNext = d.ledgerNext;
+    }).catch(function (e) {
+      if (S.pv !== pv) return;
+      M.err = e.message === '모르는 요청이에요' ? '직접 추가를 쓰려면 시트의 관리_API 스크립트를 새 판으로 바꾸고 새 버전으로 배포해 주세요. 파일 올리기는 지금 그대로 쓸 수 있어요.' : '시트에서 고를 값을 받지 못했어요 (' + e.message + ')';
+    }).then(function () { M.busy = false; host.render(); });
+  }
+  function mSel(f, list, ph) {
+    var cur = M.form[f] || '', opts = list.slice(); if (cur && opts.indexOf(cur) < 0) opts.unshift(cur);
+    return '<select class="cell-sel plain" data-adm="min" data-f="' + f + '">' + (ph === null ? '' : '<option value="">' + esc(ph) + '</option>') +
+      opts.map(function (v) { return '<option' + (v === cur ? ' selected' : '') + '>' + esc(v) + '</option>'; }).join('') + '</select>';
+  }
+  function mIn(f, ph, type) {
+    return '<input class="cell-in' + (f === 'a' ? ' num' : '') + '" type="' + (type || 'text') + '" data-adm="min" data-f="' + f + '" value="' + esc(M.form[f]) + '" placeholder="' + esc(ph) + '"' + (f === 'a' ? ' inputmode="numeric"' : '') + ' autocomplete="off">';
+  }
+  function mCard() {
+    if (!M.open) return '<section class="card filecard"><div><b>파일에 빠진 내역이 있나요?</b><span>직접 적어서 이 파일과 한 묶음으로 넣을 수 있어요.</span></div><button class="btn ghost sm" data-adm="mopen"' + (S.busy ? ' disabled' : '') + '>직접 추가</button></section>';
+    var top = '<div class="row"><h2>직접 추가</h2>' + (S.pv.manual ? '' : '<button class="btn ghost sm" data-adm="mclose">접기</button>') + '</div>';
+    if (M.err) return '<section class="card acc-form">' + top + banner(M.err) + '<div class="foot-btns"><button class="btn ghost sm" data-adm="mopen">다시 불러오기</button></div></section>';
+    if (!M.base) return '<section class="card acc-form">' + top + '<p class="note">시트에서 분류와 계좌를 불러오는 중이에요…</p></section>';
+    var f = M.form, op = M.base.options, t = f.t, acc = op.accounts || [];
+    var cats = (op.cats || {})[t] || [], cur = cats.filter(function (c) { return c.name === f.c; })[0] || { subs: [] };
+    var lab = function (name, html) { return '<label>' + esc(name) + html + '</label>'; };
+    return '<section class="card acc-form" id="mform">' + top + '<div class="form-grid">' +
+      lab('날짜', mIn('d', '', 'date')) + lab('구분', mSel('t', op.types, null)) +
+      (cats.length ? lab('대분류', mSel('c', cats.map(function (c) { return c.name; }), '고르기')) + lab('소분류', mSel('s', cur.subs, cur.subs.length ? '고르기' : '없음')) : '') +
+      lab('내용', mIn('n', '예: 이마트')) + lab('금액', mIn('a', '예: 35,000')) +
+      (t === '지출' ? lab('결제수단', mSel('p', op.pay || [], '고르기')) : '') +
+      (t !== '수입' ? lab('출금 계좌', mSel('o', acc, t === '지출' ? '결제수단 계좌 그대로' : '고르기')) : '') +
+      (t !== '지출' ? lab('입금 계좌', mSel('i', acc, t === '부채상환' ? '없음' : '고르기')) : '') +
+      lab(t === '부채상환' ? '갚는 부채' : '연결 (회비·부채)', mSel('l', t === '부채상환' ? op.debts || [] : (op.dues || []).concat(op.debts || []), t === '부채상환' ? '고르기' : '없음')) +
+      lab('메모', mIn('m', '선택')) + '</div>' + banner(M.formErr) +
+      '<div class="foot-btns"><button class="btn sm" data-adm="madd">' + (f.k ? '고친 값 저장' : '목록에 추가') + '</button><button class="btn ghost sm" data-adm="mclear">' + (f.k ? '고치기 취소' : '비우기') + '</button></div></section>';
+  }
+  function mFocus(f) { var el = document.querySelector('#mform [data-f="' + f + '"]'); if (el) el.focus(); }
+  function mAdd() {
+    var f = M.form; M.formErr = mProblem(f);
+    if (M.formErr) { host.render(); return; }
+    var o = Object.assign({}, f, { kind: 'manual', a: numIn(f.a), n: String(f.n).trim() || f.s, force: false });
+    if (f.k) M.rows = M.rows.map(function (x) { return x.k === f.k ? o : x; });
+    else { o.k = 'm' + (++M.seq); M.rows.push(o); }
+    M.form = mBlank(f.d, f.p); S.err = '';
+    if (S.filter !== 'all') S.filter = 'all';
+    host.render(); mFocus('n');
+  }
+  function clickM(a, t) {
+    var k = t.getAttribute('data-k');
+    if (['mstart', 'mopen', 'mclose', 'madd', 'mclear', 'medit', 'mdel'].indexOf(a) < 0) return false;
+    if (S.busy) return true;
+    if (a === 'mstart') { mReset(); S.err = ''; S.edits = {}; S.skip = {}; S.take = {}; S.skipFixed = {}; S.filter = 'all'; S.pv = { manual: true, id: 'manual', rows: [], bad: [], refunds: [], fixed: [], options: {}, ledgerNext: 0 }; S.step = 'preview'; mOpen(); }
+    else if (a === 'mopen') mOpen();
+    else if (a === 'mclose') { M.open = false; if (M.form && M.form.k) M.form = null; host.render(); }
+    else if (a === 'madd') mAdd();
+    else if (a === 'mclear') { M.form = mBlank(M.form.d); M.formErr = ''; host.render(); }
+    else {
+      var o = M.rows.filter(function (x) { return x.k === k; })[0]; if (!o) return true;
+      if (a === 'mdel') { M.rows = M.rows.filter(function (x) { return x !== o; }); if (M.form && M.form.k === k) M.form = mBlank(o.d); host.render(); }
+      else { M.form = Object.assign({}, o, { a: comma(o.a) }); M.open = true; M.formErr = ''; host.render(); mFocus('n'); }
+    }
+    return true;
+  }
+  function changeM(a, t) {
+    if (a === 'mforce') { M.rows.forEach(function (o) { if (o.k === t.getAttribute('data-k')) o.force = t.checked; }); host.render(); return true; }
+    if (a !== 'min') return false;
+    var f = t.getAttribute('data-f'), x = M.form;
+    x[f] = t.value;
+    if (f === 'a') { var n = numIn(t.value); x.a = t.value = n != null ? comma(n) : ''; }
+    if (f === 't') { clearHidden(x, t.value); x.l = ''; }
+    if (f === 'c') { var cl = ((M.base.options.cats || {})[x.t] || []).filter(function (c) { return c.name === t.value; })[0]; x.s = cl && cl.subs.length === 1 ? cl.subs[0] : ''; }
+    if (t.tagName === 'SELECT') { host.render(); mFocus(f); }
+    else {   // 글자 칸은 다시 그리지 않고 입력 버튼만 잠가요 (다음 칸으로 넘어간 커서를 지키려고)
+      var b = document.querySelector('#ufoot [data-adm="insert"]'), m = document.querySelector('#ufoot b');
+      if (b && mDraft()) { b.disabled = true; m.textContent = '적고 있는 줄을 목록에 추가하거나 비워 주세요'; }
+    }
+    return true;
+  }
+  document.addEventListener('keydown', function (e) {   // 글자 칸에서 Enter = 목록에 추가 (한글 조합 중이면 무시)
+    var t = e.target;
+    if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229 || S.busy || !t.matches || !t.matches('#mform input')) return;
+    e.preventDefault(); changeM('min', t); mAdd();
+  });
 
   /* ---------- 화면: 올리기 기록 ---------- */
   function viewHistory() {
@@ -890,11 +1035,12 @@
   /* ---------- 동작 ---------- */
   function click(t) {
     var a = t.getAttribute('data-adm');
-    if (click2(a, t) || click3(a, t)) return true;
+    if (clickM(a, t) || click2(a, t) || click3(a, t)) return true;
     if (a === 'filter') { var k = t.getAttribute('data-k'); S.filter = S.filter === k && k !== 'all' ? 'all' : k; host.render(); }
     else if (a === 'cancel') {
       if (S.busy) return;
-      var had = !!S.pv; S.pv = null; S.step = 'pick'; S.err = ''; host.render();
+      if (M.rows.length && !window.confirm('직접 추가한 ' + M.rows.length + '줄이 아직 시트에 들어가지 않았어요. 버릴까요?')) return true;
+      var had = !!S.pv && !S.pv.manual; mReset(); S.pv = null; S.step = 'pick'; S.err = ''; host.render();
       if (had) api('cancel').catch(function () {});
     }
     else if (a === 'insert') doInsert();
@@ -928,18 +1074,23 @@
     var edits = Object.keys(S.edits).filter(function (k) { return S.edits[k] !== '' || /:s$/.test(k); }).map(function (k) { var i = k.indexOf(':'); return { r: +k.slice(0, i), f: k.slice(i + 1), v: S.edits[k] }; });
     var pick = function (o) { return Object.keys(o).filter(function (k) { return o[k]; }).map(Number); };
     S.busy = '넣는 중'; S.err = ''; host.render();
-    api('insert', { id: p.id, edits: edits, skip: pick(S.skip), take: pick(S.take), skipFixed: pick(S.skipFixed) })
+    var mine = M.rows.filter(function (o) { return rowState(o).k !== 'skip'; });
+    var manual = mine.map(function (o) { var x = { force: !!o.force }; ['d', 't', 'c', 's', 'n', 'a', 'p', 'o', 'i', 'l', 'm'].forEach(function (f) { x[f] = o[f]; }); return x; });
+    (p.manual ? api('manualInsert', { manual: manual }) : api('insert', { id: p.id, edits: edits, skip: pick(S.skip), take: pick(S.take), skipFixed: pick(S.skipFixed), manual: manual }))
       .then(function (d) {
-        S.done = d; S.pv = null; S.step = 'pick'; S.hist = null; stale([T, F, L]);
+        mReset(); S.done = d; S.pv = null; S.step = 'pick'; S.hist = null; stale([T, F, L]);
         location.hash = '#history';
         host.refresh(true);
       })
-      .catch(function (e) { S.err = '입력하지 못했어요: ' + e.message; })
+      .catch(function (e) {
+        S.err = '입력하지 못했어요: ' + e.message;
+        ((e.data && e.data.dups) || []).forEach(function (i) { if (mine[i]) M.have[mKey(mine[i])] = true; });   // 그사이 시트에 생긴 같은 내역
+      })
       .then(function () { S.busy = ''; host.render(); });
   }
   function change(t) {
     var a = t.getAttribute('data-adm');
-    if (change2(a, t) || change3(a, t)) return true;
+    if (changeM(a, t) || change2(a, t) || change3(a, t)) return true;
     if (a === 'file') { readFile(t.files && t.files[0]); t.value = ''; }
     else if (a === 'edit') {
       var r = t.getAttribute('data-r'), f = t.getAttribute('data-f');
@@ -969,7 +1120,7 @@
   document.addEventListener('dragover', function (e) { if (on() && (location.hash || '').slice(1) === 'upload') { e.preventDefault(); var d = document.getElementById('adm-drop'); if (d) d.classList.add('over'); } });
   document.addEventListener('dragleave', function (e) { var d = document.getElementById('adm-drop'); if (d && !e.relatedTarget) d.classList.remove('over'); });
   document.addEventListener('drop', drop);
-  window.addEventListener('beforeunload', function (e) { if (S.busy) { e.preventDefault(); e.returnValue = ''; } });
+  window.addEventListener('beforeunload', function (e) { if (S.busy || M.rows.length) { e.preventDefault(); e.returnValue = ''; } });
 
   var resizeT = null;
   window.addEventListener('resize', function () { clearTimeout(resizeT); resizeT = setTimeout(function () { if (host) host.render(); }, 150); });
