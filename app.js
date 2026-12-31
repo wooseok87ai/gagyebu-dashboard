@@ -403,6 +403,11 @@
     var allKeys = cats.concat(hasDebt ? ['부채'] : []);
     if (!cats.length) return { all: true, series: ser['순자산'] || [], title: '순자산', chips: '' };
     var sel = state.wsel || load(LS_WSEL);
+    // 시트에 새 자산 구분이 생기면(예: 연금 분리) 처음엔 켜진 상태로
+    var known = load(LS_WSEL + '.known');
+    if (sel && known) allKeys.forEach(function (k) { if (known.indexOf(k) < 0 && sel.indexOf(k) < 0) sel = sel.concat([k]); });
+    else if (sel && !known) allKeys.forEach(function (k) { if (['단기자산', '현금/예적금', '투자', '부동산', '부채'].indexOf(k) < 0 && sel.indexOf(k) < 0) sel = sel.concat([k]); });
+    save(LS_WSEL + '.known', allKeys);
     sel = (sel || allKeys).filter(function (k) { return allKeys.indexOf(k) >= 0; });
     if (!sel.some(function (k) { return k !== '부채'; })) sel = allKeys.slice();
     state.wsel = sel;
@@ -422,6 +427,7 @@
     var presets = [['전체', allKeys]];
     if (cats.indexOf('부동산') >= 0) presets.push(['부동산 제외', allKeys.filter(function (k) { return k !== '부동산'; })]);
     if (cats.indexOf('투자') >= 0) presets.push(['투자만', ['투자']]);
+    if (cats.indexOf('연금') >= 0) presets.push(['연금만', ['연금']]);
     var same = function (a) { return a.length === sel.length && a.every(on); };
     var chips = '<div class="chips" role="group" aria-label="자주 쓰는 보기">' + presets.map(function (p) {
       return '<button class="chip sm" data-act="wpreset" data-keys="' + esc(p[1].join('|')) + '" aria-pressed="' + same(p[1]) + '">' + esc(p[0]) + '</button>'; }).join('') + '</div>' +
