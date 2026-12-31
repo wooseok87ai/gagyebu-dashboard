@@ -25,10 +25,10 @@ function doGet(e) {
   }
   try {
     var cache = CacheService.getScriptCache();
-    var hit = cache.get('dash_v6');
+    var hit = cache.get('dash_v7');
     if (hit && !(e.parameter && e.parameter.fresh)) return ContentService.createTextOutput(hit).setMimeType(ContentService.MimeType.JSON);
     var out = JSON.stringify(dashBuild_());
-    if (out.length < 90000) cache.put('dash_v6', out, 300); // 5분 캐시
+    if (out.length < 90000) cache.put('dash_v7', out, 300); // 5분 캐시
     return ContentService.createTextOutput(out).setMimeType(ContentService.MimeType.JSON);
   } catch (err) {
     return dashJson_({ ok: false, error: String(err && err.message || err) });
@@ -71,7 +71,8 @@ function dashBuild_() {
     savings: dashSavings_(ss),
     debts: dashDebts_(ss),
     dues: dashDues_(ss),
-    settle: dashSettle_(ss)
+    settle: dashSettle_(ss),
+    fixed: dashFixed_(ss)
   };
 }
 
@@ -174,7 +175,7 @@ function dashLedger_(ss, tz, accountGroup) {
   var data = sh.getRange(hr + 2, 1, n, H.length).getValues();
 
   var months = {};   // 'yyyy-MM' -> 집계
-  var latest = '';
+  var latest = '', lastDate = '';
   var recent = [];   // 최근 내역 (2차 화면용, 최근 40건)
   for (var i = 0; i < data.length; i++) {
     var row = data[i];
@@ -218,12 +219,13 @@ function dashLedger_(ss, tz, accountGroup) {
       m.debt += amt;
     }
     if (ym > latest && (type === '수입' || type === '지출')) latest = ym;
+    if (ds > lastDate) lastDate = ds;
     if (type === '수입' || type === '지출') {
       recent.push({ date: ds, type: type, cat: cat, sub: String(row[C.sub]).trim(), desc: String(row[C.desc]).trim(), amount: amt, who: who });
     }
   }
   recent.sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : 0; });
-  return { months: months, latestMonth: latest, recent: recent.slice(0, 40) };
+  return { months: months, latestMonth: latest, lastDate: lastDate, recent: recent.slice(0, 40) };
 }
 
 /* ---------- 자산 대시보드 ---------- */
@@ -292,7 +294,7 @@ function dashYearlyGroups_(ss, tz, assets) {
     for (var r = ah + 1; r < sv.length; r++) {
       var an = String(sv[r][1]).trim();
       if (!an) break;
-      accts.push({ name: an, group: String(sv[r][3]).trim() || '기타', start: dashNum_(sv[r][6]) });
+      accts.push({ name: an, kind: String(sv[r][2]).trim(), group: String(sv[r][3]).trim() || '기타', owner: String(sv[r][4]).trim(), start: dashNum_(sv[r][6]) });
     }
     var d0 = (sy - 1) + '-12-31';
     // 평가액 기록 (투자금 관리 '평가액 기록' 아래 '기준일 · 계좌/자산 · 평가액')
@@ -317,19 +319,38 @@ function dashYearlyGroups_(ss, tz, assets) {
     var rows = n > 0 ? lg.getRange(hr + 2, 1, n, 22).getValues() : [];
     var flows = rows.map(function (x) { return { d: dashStr_(x[cD], tz), g: dashNum_(x[cG]), inn: String(x[cJ]).trim(), out: String(x[cP]).trim() }; })
       .filter(function (x) { return x.d && x.g; });
-    assets.yearly.forEach(function (y) {
-      var d = y.date, groups = {};
-      accts.forEach(function (a) {
-        var from = d0, bal = a.start, best = '';
-        (vals[a.name] || []).forEach(function (q) { if (q.d <= d && q.d > best) best = q.d; });
-        if (best) { from = best; bal = 0; vals[a.name].forEach(function (q) { if (q.d === best) bal += q.v; }); }
-        flows.forEach(function (f) {
-          if (f.d > from && f.d <= d) { if (f.inn === a.name) bal += f.g; if (f.out === a.name) bal -= f.g; }
-        });
-        groups[a.group] = (groups[a.group] || 0) + bal;
+    function balanceAt(a, d) {
+      var from = d0, bal = a.start, best = '';
+      (vals[a.name] || []).forEach(function (q) { if (q.d <= d && q.d > best) best = q.d; });
+      if (best) { from = best; bal = 0; vals[a.name].forEach(function (q) { if (q.d === best) bal += q.v; }); }
+      flows.forEach(function (f) {
+        if (f.d > from && f.d <= d) { if (f.inn === a.name) bal += f.g; if (f.out === a.name) bal -= f.g; }
       });
+      return { bal: bal, valued: best };
+    }
+    assets.yearly.forEach(function (y) {
+      var groups = {};
+      accts.forEach(function (a) { groups[a.group] = (groups[a.group] || 0) + balanceAt(a, y.date).bal; });
       y.groups = groups;
     });
+    // PC 화면용: 계좌마다 월말 잔액 (자산 대시보드 '월별 자산 성장'의 날짜와 같은 날)
+    try {
+      var mo = assets.monthly, tot = mo && mo.series && mo.series['총자산'];
+      if (mo && mo.dates && mo.dates.length) {
+        var dates = mo.dates.map(function (dd, k) { return tot && tot[k] == null ? '' : dd; });
+        assets.accounts = {
+          labels: mo.labels, dates: dates,
+          items: accts.map(function (a) {
+            var vs = [], vd = [];
+            dates.forEach(function (dd) {
+              if (!dd) { vs.push(null); vd.push(''); return; }
+              var b = balanceAt(a, dd); vs.push(Math.round(b.bal)); vd.push(b.valued);
+            });
+            return { name: a.name, kind: a.kind, group: a.group, owner: a.owner, values: vs, valuedOn: vd };
+          })
+        };
+      }
+    } catch (e2) { assets.accountsError = String(e2 && e2.message || e2); }
   } catch (err) { assets.yearlyGroupsError = String(err && err.message || err); }
   return assets;
 }
@@ -438,4 +459,21 @@ function dashSettle_(ss) {
     out.monthly = { labels: labels, series: series };
   }
   return out;
+}
+
+
+/* ---------- 고정 내역: 다음에 들어갈 예정인 건수 (PC '이번 달 할 일') ---------- */
+
+function dashFixed_(ss) {
+  try {
+    var sh = ss.getSheetByName('고정 내역');
+    if (!sh) return null;
+    var tz = ss.getSpreadsheetTimeZone();
+    var n = 0, items = [];
+    var v = sh.getRange(7, 1, 50, 16).getValues();   // 7~56행: G 내용, H 금액, O 날짜, P 상태
+    v.forEach(function (r) {
+      if (String(r[15]).trim() === '추가 예정') { n++; if (items.length < 20) items.push({ desc: String(r[6]).trim(), amount: dashNum_(r[7]), date: dashStr_(r[14], tz) }); }
+    });
+    return { pending: n, items: items };
+  } catch (e) { return null; }
 }

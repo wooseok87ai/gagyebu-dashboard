@@ -18,7 +18,8 @@
     return (neg ? '−' : '') + s;
   }
   function wide() { return window.innerWidth >= MIN_W; }
-  function on() { return !!(conf && conf.key && host && host.conf() && wide()); }
+  function isAdmin() { return !!(conf && conf.key); }
+  function on() { return !!(isAdmin() && host && host.conf() && wide()); }
 
   /* ---------- 스크립트에 요청 ---------- */
   function api(action, payload) {
@@ -125,10 +126,11 @@
     [null, '가계부 내역', '2단계'], [null, '월말 평가액', '2단계'], [null, '정산', '2단계'], [null, '고정 내역', '2단계'], [null, '계좌·자산', '3단계'],
     ['admin', '설정']
   ];
-  var DASH = [['home', '홈'], ['flow', '수입·소비'], ['wealth', '자산'], ['split', '정산·회비']];
+  var DASH = [['home', '한눈에'], ['flow', '소비 분석'], ['wealth', '자산·투자'], ['split', '정산·회비']];
   function side(route) {
     var inDash = DASH.some(function (d) { return d[0] === route; });
-    var items = MENU.map(function (m) {
+    var adm = isAdmin();
+    var items = MENU.filter(function (m) { return adm || m[0] === 'home'; }).map(function (m) {
       if (!m[0]) return '<div class="side-item off" aria-disabled="true"><span>' + esc(m[1]) + '</span><span class="badge">' + esc(m[2]) + '</span></div>';
       var cur = m[0] === 'home' ? inDash : m[0] === route;
       var sub = m[0] === 'home' && inDash ? '<div class="side-sub">' + DASH.map(function (d) {
@@ -136,9 +138,9 @@
       }).join('') + '</div>' : '';
       return '<a class="side-item" href="#' + m[0] + '"' + (cur ? ' aria-current="page"' : '') + '><span>' + esc(m[1]) + '</span></a>' + sub;
     }).join('');
-    return '<div class="brand"><img src="icons/icon-192.png?v=3" alt=""><div><b>뿡이네 한눈에</b><span>관리자 · 우석</span></div></div>' +
-      '<nav class="side-nav" aria-label="관리 메뉴">' + items + '</nav>' +
-      '<p class="side-foot">휴대폰에서는 지금처럼 보기만 돼요. 이 메뉴는 PC에서 관리자 키로 들어왔을 때만 보여요.</p>';
+    return '<div class="brand"><img src="icons/icon-192.png?v=3" alt=""><div><b>뿡이네 한눈에</b><span>' + (adm ? '관리자 · 우석' : 'PC 보기') + '</span></div></div>' +
+      '<nav class="side-nav" aria-label="메뉴">' + items + '</nav>' +
+      '<p class="side-foot">' + (adm ? '휴대폰에서는 지금처럼 보기만 돼요. 올리기·설정 메뉴는 관리자 키가 있는 PC에서만 보여요.' : '넓은 화면용 대시보드예요. 휴대폰에서는 지금 화면 그대로 보여요.') + '</p>';
   }
 
   /* ---------- 화면: 가계부 올리기 ---------- */
@@ -373,7 +375,7 @@
 
   window.Admin = {
     init: function (h) { host = h; },
-    on: on, wide: wide, side: side, view: view, click: click, change: change, keyCard: keyCard,
+    on: on, wide: wide, isAdmin: isAdmin, side: side, view: view, click: click, change: change, keyCard: keyCard,
     routes: ['upload', 'history', 'admin']
   };
 })();

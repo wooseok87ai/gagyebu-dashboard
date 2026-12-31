@@ -60,7 +60,7 @@ function admOut_(o) { return ContentService.createTextOutput(JSON.stringify(o)).
 function admTz_(ss) { return ss.getSpreadsheetTimeZone() || 'Asia/Seoul'; }
 function admYmd_(v, tz) { return v instanceof Date ? Utilities.formatDate(v, tz, 'yyyy-MM-dd') : ''; }
 function admNum_(v) { return typeof v === 'number' ? v : (v === '' || v == null ? null : (isNaN(Number(String(v).replace(/[,원\s]/g, ''))) ? null : Number(String(v).replace(/[,원\s]/g, '')))); }
-function admDashCacheClear_() { try { CacheService.getScriptCache().removeAll(['dash_v6', 'dash_v5', 'dash_v4']); } catch (e) { /* 무시 */ } }
+function admDashCacheClear_() { try { CacheService.getScriptCache().removeAll(['dash_v7', 'dash_v6']); } catch (e) { /* 무시 */ } }
 
 // 앱 가져오기 붙여넣기 칸을 비우고 변환 수식을 되살림
 function admClearImport_(ss) {

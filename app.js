@@ -498,14 +498,16 @@
   var side = document.getElementById('side');
   function render() {
     var r = (location.hash || '#home').slice(1);
-    var pc = !!(window.Admin && Admin.on());
-    var admRoute = pc && Admin.routes.indexOf(r) >= 0;
+    var pc = !!(window.Admin && Admin.wide() && state.conf);       // 넓은 화면: 왼쪽 메뉴 + PC 대시보드
+    var admRoute = !!(window.Admin && Admin.on()) && Admin.routes.indexOf(r) >= 0;
     route = admRoute || ['home', 'flow', 'wealth', 'split'].indexOf(r) >= 0 ? r : 'home';
+    var pcRoute = pc && !admRoute && !setupOpen && window.PC && PC.routes.indexOf(route) >= 0 && !!state.data;
     document.body.classList.toggle('pc', pc);
-    app.classList.toggle('wide', !!admRoute);
+    app.classList.toggle('wide', !!(admRoute || pcRoute));
     if (side) { side.hidden = !pc; if (pc) side.innerHTML = Admin.side(route); }
     if (!state.conf || setupOpen) { tabs.hidden = true; app.innerHTML = viewSetup(); return; }
     if (admRoute) { tabs.hidden = true; app.innerHTML = Admin.view(route); return; }
+    if (pcRoute) { tabs.hidden = true; app.innerHTML = PC.view(route); return; }
     tabs.hidden = pc;
     Array.prototype.forEach.call(tabs.querySelectorAll('a'), function (a) {
       if (a.getAttribute('data-tab') === route) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
@@ -522,6 +524,7 @@
     var t = e.target.closest('[data-act]');
     if (!t) return;
     var act = t.getAttribute('data-act');
+    if (window.PC && PC.handle(act, t)) return;
     if (act === 'refresh') refresh(true);
     else if (act === 'settings') { setupOpen = true; render(); }
     else if (act === 'cancel') { setupOpen = false; render(); }
@@ -582,6 +585,7 @@
 
   app.addEventListener('change', function (e) {
     if (e.target.hasAttribute('data-adm') && window.Admin && Admin.change(e.target)) return;
+    if (window.PC && PC.change(e.target)) return;
     if (e.target.getAttribute('data-act') === 'month') { state.month = e.target.value; render(); }
     if (e.target.getAttribute('data-act') === 'year') {
       var y = e.target.value, cur = state.month || state.data.ledger.latestMonth;
@@ -673,6 +677,7 @@
     history.replaceState(null, '', location.pathname + '#home');
   })();
 
+  if (window.PC) PC.init({ state: state, esc: esc, man: man, josa: josa, ymLabel: ymLabel, render: render, num: function (v) { return typeof v === 'number' ? v : Number(String(v || 0).replace(/[^0-9.-]/g, '')) || 0; }, isAdmin: function () { return !!(window.Admin && Admin.isAdmin()); } });
   if (window.Admin) Admin.init({ conf: function () { return state.conf; }, render: render, refresh: refresh, esc: esc, closeSetup: function () { setupOpen = false; } });
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(function () {});
   render();
