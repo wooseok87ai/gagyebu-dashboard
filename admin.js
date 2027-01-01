@@ -833,7 +833,7 @@
     return top +
       '<div class="adm-bar"><div class="row" style="gap:10px;align-items:center">' + monthSel('tmonth', mlist, T.month) + (d.target ? '<span class="muted">추가저축 계좌: ' + esc(d.target) + '</span>' : '') + '</div>' + mark('settle') + '</div>' +
       banner(T.err) + done +
-      '<section class="card"><h2>' + esc(ymText(T.month)) + ' 잉여금</h2>' + ppl + (m.msg ? '<p class="note" style="margin:0">' + esc(m.msg) + '</p>' : '') + '</section>' +
+      '<section class="card"><h2>' + esc(ymText(T.month)) + ' 잉여금</h2>' + ppl + (m.msg ? '<p class="note" style="margin:0">' + esc(m.msg.replace(/추가저축\s*\([^)]*\)으?로/g, '추가저축계좌로')) + '</p>' : '') + '</section>' +
       '<section class="card"><h2>가계부에 넣을 줄</h2>' + lines + (m.notes.length ? '<p class="note" style="margin:0">' + esc(m.notes.join(' · ')) + '</p>' : '') + '</section>' +
       '<p class="note">그달 가계부를 다 올린 뒤에 넣어 주세요. 이미 넣은 정산 이체나 추가저축이 있으면 그 줄은 건너뛰어요. 조회 연도의 달만 보여요. 다른 해는 <a href="#admin">설정</a>에서 조회 연도를 바꾸면 나와요.</p>' +
       '<div class="adm-foot" data-sync="foot"><div><b>' + (m.rows.length ? m.rows.length + '줄을 ' + esc(ymText(T.month)) + ' 말 날짜로 넣어요' : '넣을 줄이 없어요') + '</b><span>정산 탭 숫자는 시트 수식 그대로예요</span></div>' +

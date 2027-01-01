@@ -488,14 +488,15 @@
       }
     }
     // 설명 문장 속 '100,000원' 같은 금액도 눌러서 복사
-    var sumHtml = esc(st.summary || '').replace(/(^|[^\d,.\-−])(\d[\d,]*)원/g, function (m, pre, d) {
+    // 시트 문장의 '추가저축(계좌 이름)으로'는 헷갈려서 '추가저축계좌로'로 보여 줌
+    var sumHtml = esc(String(st.summary || '').replace(/추가저축\s*\([^)]*\)으?로/g, '추가저축계좌로')).replace(/(^|[^\d,.\-−])(\d[\d,]*)원/g, function (m, pre, d) {
       var n = Number(d.replace(/,/g, ''));
       return n > 0 ? pre + copyAmt(n, d + '원', '금액', 'inline') : m;
     });
     return top('정산·회비') +
       '<section class="card" style="gap:12px"><div class="row"><h2>' + (st.month ? esc(ymLabel(st.month)) + ' 정산' : '정산') + '</h2><span class="muted">시트 정산 탭 기준</span></div>' +
       (cards ? '<div class="grid2" style="gap:8px">' + cards + '</div>' : '<p class="note">정산 결과가 없어요.</p>') +
-      (tot ? '<div class="dark"><span class="label" style="font-size:13px">추가저축으로' + (st.target ? '<br><span style="font-size:11px">' + esc(st.target) + '</span>' : '') + '</span><span style="font-size:20px;font-weight:700">' + (tot.toSave > 0 ? copyAmt(tot.toSave, won(tot.toSave) + '원', '추가저축 합계') : won(tot.toSave) + '원') + '</span></div>' : '') +
+      (tot ? '<div class="dark"><span class="label" style="font-size:13px">추가저축계좌로' + (st.target ? '<br><span style="font-size:11px">' + esc(st.target) + '</span>' : '') + '</span><span style="font-size:20px;font-weight:700">' + (tot.toSave > 0 ? copyAmt(tot.toSave, won(tot.toSave) + '원', '추가저축 합계') : won(tot.toSave) + '원') + '</span></div>' : '') +
       (st.summary ? '<p class="note" style="margin:0">' + sumHtml + '</p>' : '') + (/data-act="copy"/.test(cards + sumHtml) ? '<p class="note" style="margin:0">금액을 누르면 숫자만 복사돼요.</p>' : '') + surplusRows + '</section>' +
       '<section class="card" style="gap:0;padding-bottom:4px"><div class="row"><h2>회비 잔액</h2><span class="muted">합계 ' + won(du.total || 0) + '</span></div>' + (dues || '<p class="note">회비가 없어요.</p>') + '</section>';
   }
