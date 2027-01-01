@@ -245,8 +245,14 @@
       '<div class="pc-grid g111">' + card(catHtml) + card(investCard()) + card(duesCard(), 'tight') + '</div>';
   }
 
+  // 그달 말 잔액이 마이너스인 단기자산 계좌 [이름, 금액]
+  function lowWallet(m) {
+    var ac = (D().assets || {}).accounts, hit = null;
+    ((ac && ac.items) || []).forEach(function (a) { var v = (a.values || [])[m]; if (a.group === '단기자산' && v < -1000 && (!hit || v < hit[1])) hit = [a.name, v]; });
+    return hit;
+  }
   function todoCard() {
-    var d = D(), now = new Date(), items = [];
+    var d = D(), now = new Date(), items = [], low;
     var curYm = now.getFullYear() + '-' + ('0' + (now.getMonth() + 1)).slice(-2);
     var last = d.ledger.lastDate || '';
     var admin = H.isAdmin();
@@ -271,6 +277,8 @@
       var done = tot && tot.toSave > 0 ? tot.sent >= tot.toSave - 1 : true;
       // 그달 내역이 하나도 없으면 보낼 돈이 0원이어도 끝난 게 아님
       if (tot && !tot.income && !tot.expense && !tot.saving) items.push(['info', H.ymLabel(st.month) + ' 정산은 가계부를 올린 뒤에 해요', '', null]);
+      // 추가저축만 넣고 둘 사이의 정산 이체를 빠뜨리면 한쪽 급여통장이 마이너스로 남음
+      else if (done && (low = lowWallet(Number(String(st.month).slice(5))))) items.push(['warn', H.ymLabel(st.month) + ' 정산 이체가 빠진 것 같아요', low[0] + ' 잔액이 ' + sgn(low[1], comma) + '원이에요', admin ? ['#settle', '넣으러 가기'] : null]);
       else items.push([done ? 'ok' : 'warn', H.ymLabel(st.month) + ' 정산 ' + (done ? '끝' : '남았어요'), String(st.summary || '').replace(/추가저축\s*\([^)]*\)으?로/g, '추가저축계좌로'), admin && !done ? ['#settle', '정산하기'] : null]);
     }
     if (d.fixed && d.fixed.pending) items.push(['info', '고정 내역 ' + d.fixed.pending + '건이 들어갈 예정이에요', '가계부를 올릴 때 같이 들어가요', admin ? ['#fixed', '보기'] : null]);
