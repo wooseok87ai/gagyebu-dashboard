@@ -298,3 +298,15 @@ main.wide .lc .tip{flex-direction:column;align-items:flex-start;gap:2px}
 .catname{border:0;background:none;padding:0;font:inherit;font-size:15px;font-weight:700;color:#1F2328;cursor:pointer}
 .catname:hover{text-decoration:underline}
 .chip.addsub{border-style:dashed;color:#6B7280}
+
+/* 눌러서 복사하는 금액 */
+.copyamt{position:relative;border:0;background:none;padding:0;margin:0;font:inherit;color:inherit;letter-spacing:inherit;display:inline-flex;align-items:center;gap:5px;white-space:nowrap;cursor:pointer;-webkit-tap-highlight-color:transparent;-webkit-user-select:text;user-select:text}
+.copyamt::after{content:"";position:absolute;inset:-9px -6px}
+.copyamt:active{opacity:.5}
+.copyamt .cp{width:14px;height:14px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;opacity:.55}
+.line .copyamt .cp{width:12px;height:12px}
+.copyamt.inline{display:inline;font-weight:700;text-decoration:underline;text-underline-offset:3px}
+.copyamt.inline::after{inset:-4px -2px}
+.copyamt.inline .cp{display:none}
+.toast{position:fixed;left:50%;bottom:calc(96px + env(safe-area-inset-bottom));transform:translate(-50%,8px);background:#1F2328;color:#FFFFFF;font-size:14px;font-weight:500;padding:11px 18px;border-radius:22px;max-width:calc(100vw - 40px);opacity:0;pointer-events:none;transition:opacity .18s,transform .18s;z-index:50}
+.toast.on{opacity:1;transform:translate(-50%,0)}

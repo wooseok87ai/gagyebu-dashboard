@@ -50,6 +50,7 @@
   function prevYm(ym) { var y = +ym.slice(0, 4), m = +ym.slice(5, 7) - 1; if (m === 0) { y--; m = 12; } return y + '-' + (m < 10 ? '0' : '') + m; }
 
   var ICON_REFRESH = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg>';
+  var ICON_COPY = '<svg class="cp" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4V4h11v1"/></svg>';
   var ICON_GEAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>';
 
   /* ---------- 데이터 받기 ---------- */
@@ -450,14 +451,22 @@
   }
 
   /* ---------- 정산·회비 ---------- */
+  // 누르면 숫자만 복사되는 금액 (은행 앱 금액 칸에 붙여넣기용)
+  function copyAmt(n, html, label, cls) {
+    var v = Math.round(Math.abs(n));
+    return '<button type="button" class="copyamt' + (cls ? ' ' + cls : '') + '" data-act="copy" data-v="' + v + '" aria-label="' + esc(label) + ' ' + comma(v) + '원 복사">' + html + ICON_COPY + '</button>';
+  }
   function viewSplit() {
     var d = state.data, st = d.settle || {}, du = d.dues || {};
     var people = (st.people || []).filter(function (p) { return p.name !== '합계'; });
     var tot = (st.people || []).filter(function (p) { return p.name === '합계'; })[0];
     var cards = people.map(function (p) {
-      return '<div class="person"><div style="font-size:13px;font-weight:700">' + esc(p.name) + '</div><div class="' + (p.surplus > 0 ? 'up' : p.surplus < 0 ? 'down' : '') + '" style="font-size:18px;font-weight:700;margin:2px 0 6px">' + signed(p.surplus) + '</div>' +
+      // 잉여금이 그대로 보낼 돈이면 큰 숫자를, 채워 주기 때문에 다르면 '보낼 돈' 줄을 눌러 복사
+      var send = Math.round(p.toSave || 0), same = send > 0 && send === Math.round(p.surplus);
+      return '<div class="person"><div style="font-size:13px;font-weight:700">' + esc(p.name) + '</div><div class="' + (p.surplus > 0 ? 'up' : p.surplus < 0 ? 'down' : '') + '" style="font-size:18px;font-weight:700;margin:2px 0 6px">' + (same ? copyAmt(send, signed(p.surplus), p.name + ' 보낼 돈') : signed(p.surplus)) + '</div>' +
         line('수입', won(p.income)) + line('지출', won(-p.expense)) + line('저축·투자', won(-p.saving)) + (p.debt ? line('부채상환', won(-p.debt)) : '') + line('회비', signed(p.dues)) +
-        (p.cover ? line('채워 주기', signed(p.cover)) : '') + '</div>';
+        (p.cover ? line('채워 주기', p.cover < 0 ? copyAmt(p.cover, signed(p.cover), p.name + ' 채워 줄 돈') : signed(p.cover)) : '') +
+        (send > 0 && !same ? line('보낼 돈', copyAmt(send, won(send), p.name + ' 보낼 돈')) : '') + '</div>';
     }).join('');
     var months = st.monthly ? st.monthly.series : {};
     var dues = (du.items || []).map(function (x) {
@@ -478,11 +487,16 @@
         surplusRows = '<div class="row muted divider"><span>올해 ' + esc(key.replace(/\s*\(.*\)/, '')) + '</span><span style="font-weight:700;color:#1F2328">' + man(sum) + '</span></div>';
       }
     }
+    // 설명 문장 속 '100,000원' 같은 금액도 눌러서 복사
+    var sumHtml = esc(st.summary || '').replace(/(^|[^\d,.\-−])(\d[\d,]*)원/g, function (m, pre, d) {
+      var n = Number(d.replace(/,/g, ''));
+      return n > 0 ? pre + copyAmt(n, d + '원', '금액', 'inline') : m;
+    });
     return top('정산·회비') +
       '<section class="card" style="gap:12px"><div class="row"><h2>' + (st.month ? esc(ymLabel(st.month)) + ' 정산' : '정산') + '</h2><span class="muted">시트 정산 탭 기준</span></div>' +
       (cards ? '<div class="grid2" style="gap:8px">' + cards + '</div>' : '<p class="note">정산 결과가 없어요.</p>') +
-      (tot ? '<div class="dark"><span class="label" style="font-size:13px">추가저축으로' + (st.target ? '<br><span style="font-size:11px">' + esc(st.target) + '</span>' : '') + '</span><span style="font-size:20px;font-weight:700">' + won(tot.toSave) + '원</span></div>' : '') +
-      (st.summary ? '<p class="note" style="margin:0">' + esc(st.summary) + '</p>' : '') + surplusRows + '</section>' +
+      (tot ? '<div class="dark"><span class="label" style="font-size:13px">추가저축으로' + (st.target ? '<br><span style="font-size:11px">' + esc(st.target) + '</span>' : '') + '</span><span style="font-size:20px;font-weight:700">' + (tot.toSave > 0 ? copyAmt(tot.toSave, won(tot.toSave) + '원', '추가저축 합계') : won(tot.toSave) + '원') + '</span></div>' : '') +
+      (st.summary ? '<p class="note" style="margin:0">' + sumHtml + '</p>' : '') + (/data-act="copy"/.test(cards + sumHtml) ? '<p class="note" style="margin:0">금액을 누르면 숫자만 복사돼요.</p>' : '') + surplusRows + '</section>' +
       '<section class="card" style="gap:0;padding-bottom:4px"><div class="row"><h2>회비 잔액</h2><span class="muted">합계 ' + won(du.total || 0) + '</span></div>' + (dues || '<p class="note">회비가 없어요.</p>') + '</section>';
   }
   function line(a, b) { return '<div class="line"><span>' + esc(a) + '</span><span>' + b + '</span></div>'; }
@@ -537,6 +551,26 @@
     app.innerHTML = html;
   }
 
+  /* ---------- 금액 복사 ---------- */
+  var toastEl = null, toastTimer = 0;
+  function toast(msg) {
+    if (!toastEl) { toastEl = document.createElement('div'); toastEl.className = 'toast'; toastEl.setAttribute('role', 'status'); document.body.appendChild(toastEl); }
+    toastEl.textContent = msg; toastEl.classList.add('on');
+    clearTimeout(toastTimer); toastTimer = setTimeout(function () { toastEl.classList.remove('on'); }, 1800);
+  }
+  function copyOld(v) { // 새 복사 기능이 없거나 막힌 브라우저용
+    var i = document.createElement('input'), ok = false;
+    i.value = v; i.readOnly = true; i.style.cssText = 'position:fixed;top:0;left:0;opacity:0;font-size:16px';
+    document.body.appendChild(i); i.focus(); i.setSelectionRange(0, v.length);
+    try { ok = document.execCommand('copy'); } catch (e) { /* 아래에서 안내 */ }
+    i.remove(); return ok;
+  }
+  function copyText(v) {
+    var done = function (ok) { toast(ok ? comma(Number(v)) + '원 복사했어요' : '복사하지 못했어요. 숫자를 길게 눌러 복사해 주세요'); };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(v).then(function () { done(true); }, function () { done(copyOld(v)); });
+    else done(copyOld(v));
+  }
+
   app.addEventListener('click', function (e) {
     var ta = e.target.closest('[data-adm]');
     if (ta && window.Admin && ta.tagName !== 'INPUT' && ta.tagName !== 'SELECT' && Admin.click(ta)) return;
@@ -545,6 +579,7 @@
     var act = t.getAttribute('data-act');
     if (window.PC && PC.handle(act, t)) return;
     if (act === 'refresh') refresh(true);
+    else if (act === 'copy') copyText(t.getAttribute('data-v'));
     else if (act === 'settings') { setupOpen = true; render(); }
     else if (act === 'cancel') { setupOpen = false; render(); }
     else if (act === 'other') { var ok = t.getAttribute('data-k'); state.openOther[ok] = !state.openOther[ok]; render(); }
