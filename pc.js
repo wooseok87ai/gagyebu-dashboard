@@ -1,4 +1,4 @@
-/* 뿡이네 한눈에 · PC 대시보드 (넓은 화면 전용: 한눈에 · 소비 분석 · 자산·투자)
+/* 뿡이네 한눈에 · PC 대시보드 (넓은 화면 전용: 한눈에 · 소비 분석 · 자산·투자 · 정산·회비)
    휴대폰 화면은 app.js 그대로. 숫자는 같은 스크립트 응답(state.data)에서 계산해요. */
 (function () {
   'use strict';
@@ -469,10 +469,71 @@
   }
   function yearSelectNone() { return ''; }
 
+  /* ---------- 화면: 정산·회비 ---------- */
+  function viewSplit() {
+    var d = D(), st = d.settle || {}, du = d.dues || {}, items = du.items || [];
+    var people = (st.people || []).filter(function (p) { return p.name !== '합계'; });
+    var tot = (st.people || []).filter(function (p) { return p.name === '합계'; })[0];
+    var won = function (n) { return sgn(n, comma).replace('+', ''); };
+    var copy = function (n, label) { return n > 0 ? H.copyAmt(n, comma(n), label) : won(n); };
+    var mLabel = st.month ? H.ymLabel(st.month) : '';
+
+    var kpis = '';
+    if (tot) {
+      var left = Math.max(0, Math.round(tot.toSave - tot.sent));
+      var empty = !tot.income && !tot.expense && !tot.saving;   // 그달 내역이 아직 없음
+      kpis = '<div class="pc-kpis">' +
+        kpi('추가저축계좌로 보낼 돈', copy(tot.toSave, '추가저축 합계'), empty ? '가계부를 올린 뒤에 정산해요' : tot.toSave <= 0 ? '보낼 돈이 없어요' : left > 1 ? '이미 보냄 ' + comma(tot.sent) + ' · 남은 돈 ' + comma(left) : '모두 보냈어요', left > 1 ? 'warnc' : '') +
+        people.map(function (p) { return kpi(p.name + ' 보낼 돈', copy(p.toSave, p.name + ' 보낼 돈'), '잉여금 ' + sgn(p.surplus, comma)); }).join('') +
+        kpi('회비 잔액', comma(du.total || 0), items.length ? '회비 ' + items.length + '개 합계' : '') + '</div>';
+    }
+
+    var cols = people.concat(tot ? [tot] : []);
+    var row = function (name, f, cls) {
+      return '<tr' + (cls ? ' class="' + cls + '"' : '') + '><td>' + name + '</td>' + cols.map(function (p) { return '<td class="num' + (p === tot ? ' b' : '') + '">' + f(p) + '</td>'; }).join('') + '</tr>';
+    };
+    var some = function (k) { return cols.some(function (p) { return p[k]; }); };
+    var tone = function (n) { return '<span class="' + upc(n) + '">' + sgn(n, comma) + '</span>'; };
+    var sumHtml = st.summary ? H.settleText(st) : '';
+    var settle = h2(mLabel ? esc(mLabel) + ' 정산' : '정산', '시트 정산 탭 기준') + (tot ?
+      '<table class="pc-tbl pc-split"><thead><tr><th>항목</th>' + cols.map(function (p) { return '<th class="num">' + esc(p.name) + '</th>'; }).join('') + '</tr></thead><tbody>' +
+      row('수입', function (p) { return won(p.income); }) + row('지출', function (p) { return won(-p.expense); }) + row('저축·투자', function (p) { return won(-p.saving); }) +
+      (some('debt') ? row('부채상환', function (p) { return won(-p.debt); }) : '') + row('회비', function (p) { return sgn(p.dues, comma); }) +
+      row('잉여금', function (p) { return tone(p.surplus); }, 'sum') +
+      (some('cover') ? row('채워 주기', function (p) { return p === tot ? '' : p.cover < 0 ? H.copyAmt(p.cover, sgn(p.cover, comma), p.name + ' 채워 줄 돈') : sgn(p.cover, comma); }) : '') +
+      row('추가저축계좌로 보낼 돈', function (p) { return copy(p.toSave, p === tot ? '추가저축 합계' : p.name + ' 보낼 돈'); }, 'sum') + '</tbody></table>' +
+      (sumHtml ? '<p class="note" style="margin:0">' + sumHtml + '</p>' : '') +
+      '<p class="note" style="margin:0">금액을 누르면 숫자만 복사돼요.' + (H.isAdmin() ? ' <a href="#settle">정산하러 가기 ›</a>' : '') + '</p>' : '<p class="note">정산 결과가 없어요.</p>');
+
+    var dues = h2('회비 잔액', '합계 ' + comma(du.total || 0)) + (items.length ?
+      '<div class="pc-scroll"><table class="pc-tbl"><thead><tr><th>회비</th><th class="num">월 적립</th><th class="num">올해 모은 돈</th><th class="num">올해 쓴 돈</th><th class="num">마지막 사용</th><th class="num">잔액</th></tr></thead><tbody>' +
+      items.map(function (x) {
+        return '<tr><td>' + esc(x.name) + '<div class="tiny">' + esc(x.account) + '</div>' + (x.target > 0 ? '<div class="progress" style="margin:5px 0 3px"><span style="width:' + (Math.max(0, Math.min(1, x.balance / x.target)) * 100).toFixed(0) + '%"></span></div><div class="tiny">목표 ' + comma(x.target) + '</div>' : '') + '</td>' +
+          [x.monthly, x.yearIn, x.yearOut].map(function (v) { return '<td class="num">' + (v ? comma(v) : '-') + '</td>'; }).join('') +
+          '<td class="num muted">' + (x.lastUsed ? esc(x.lastUsed.slice(5).replace('-', '/')) : '-') + '</td><td class="num"><b>' + won(x.balance) + '</b></td></tr>';
+      }).join('') + '</tbody></table></div>' : '<p class="note">회비가 없어요.</p>');
+
+    var mt = st.monthly, monthly = '';
+    if (mt && mt.labels.length) {
+      var cur = Number((st.month || '').slice(5));
+      var on = function (i) { return parseInt(mt.labels[i], 10) === cur ? ' b' : ''; };
+      monthly = card(h2('월별 잉여금과 추가저축', esc(d.year) + '년') + '<div class="pc-scroll"><table class="pc-tbl pc-acct"><thead><tr><th class="l">항목</th>' +
+        mt.labels.map(function (l, i) { return '<th class="num' + on(i) + '">' + esc(l) + '</th>'; }).join('') + '<th class="num">합계</th></tr></thead><tbody>' +
+        Object.keys(mt.series).map(function (k) {
+          var vs = mt.series[k], sum = vs.reduce(function (s, v) { return s + (v || 0); }, 0), sur = k.indexOf('잉여금') >= 0;
+          return '<tr><td class="l">' + esc(k.replace(/\s*\(.*\)/, '')) + '</td>' + mt.labels.map(function (l, i) {
+            var v = vs[i]; return '<td class="num' + on(i) + (sur && v < 0 ? ' down' : '') + '">' + (v == null ? '-' : won(v)) + '</td>';
+          }).join('') + '<td class="num"><b>' + won(sum) + '</b></td></tr>';
+        }).join('') + '</tbody></table></div>');
+    }
+    return header('정산·회비', '') + kpis + '<div class="pc-grid g11">' + card(settle) + card(dues) + '</div>' + monthly;
+  }
+
   function view(route) {
     if (!D()) return '';
     if (route === 'flow') return viewSpend();
     if (route === 'wealth') return viewWealth();
+    if (route === 'split') return viewSplit();
     return viewHome();
   }
   function handle(act, t) {
@@ -484,5 +545,5 @@
     if (t.getAttribute('data-act') === 'pcyear') { P.year = t.value; H.render(); return true; }
     return false;
   }
-  window.PC = { init: function (h) { H = h; }, view: view, handle: handle, change: change, routes: ['home', 'flow', 'wealth'] };
+  window.PC = { init: function (h) { H = h; }, view: view, handle: handle, change: change, routes: ['home', 'flow', 'wealth', 'split'] };
 })();

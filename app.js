@@ -456,6 +456,14 @@
     var v = Math.round(Math.abs(n));
     return '<button type="button" class="copyamt' + (cls ? ' ' + cls : '') + '" data-act="copy" data-v="' + v + '" aria-label="' + esc(label) + ' ' + comma(v) + '원 복사">' + html + ICON_COPY + '</button>';
   }
+  // 설명 문장 속 '100,000원' 같은 금액도 눌러서 복사
+  // 시트 문장의 '추가저축(계좌 이름)으로'는 헷갈려서 '추가저축계좌로'로 보여 줌
+  function settleText(st) {
+    return esc(String(st.summary || '').replace(/추가저축\s*\([^)]*\)으?로/g, '추가저축계좌로')).replace(/(^|[^\d,.\-−])(\d[\d,]*)원/g, function (m, pre, d) {
+      var n = Number(d.replace(/,/g, ''));
+      return n > 0 ? pre + copyAmt(n, d + '원', '금액', 'inline') : m;
+    });
+  }
   function viewSplit() {
     var d = state.data, st = d.settle || {}, du = d.dues || {};
     var people = (st.people || []).filter(function (p) { return p.name !== '합계'; });
@@ -487,12 +495,7 @@
         surplusRows = '<div class="row muted divider"><span>올해 ' + esc(key.replace(/\s*\(.*\)/, '')) + '</span><span style="font-weight:700;color:#1F2328">' + man(sum) + '</span></div>';
       }
     }
-    // 설명 문장 속 '100,000원' 같은 금액도 눌러서 복사
-    // 시트 문장의 '추가저축(계좌 이름)으로'는 헷갈려서 '추가저축계좌로'로 보여 줌
-    var sumHtml = esc(String(st.summary || '').replace(/추가저축\s*\([^)]*\)으?로/g, '추가저축계좌로')).replace(/(^|[^\d,.\-−])(\d[\d,]*)원/g, function (m, pre, d) {
-      var n = Number(d.replace(/,/g, ''));
-      return n > 0 ? pre + copyAmt(n, d + '원', '금액', 'inline') : m;
-    });
+    var sumHtml = settleText(st);
     return top('정산·회비') +
       '<section class="card" style="gap:12px"><div class="row"><h2>' + (st.month ? esc(ymLabel(st.month)) + ' 정산' : '정산') + '</h2><span class="muted">시트 정산 탭 기준</span></div>' +
       (cards ? '<div class="grid2" style="gap:8px">' + cards + '</div>' : '<p class="note">정산 결과가 없어요.</p>') +
@@ -733,7 +736,7 @@
     history.replaceState(null, '', location.pathname + '#home');
   })();
 
-  if (window.PC) PC.init({ FOLIO: FOLIO, state: state, esc: esc, man: man, josa: josa, ymLabel: ymLabel, render: render, num: function (v) { return typeof v === 'number' ? v : Number(String(v || 0).replace(/[^0-9.-]/g, '')) || 0; }, isAdmin: function () { return !!(window.Admin && Admin.isAdmin()); } });
+  if (window.PC) PC.init({ FOLIO: FOLIO, state: state, esc: esc, man: man, josa: josa, ymLabel: ymLabel, render: render, copyAmt: copyAmt, settleText: settleText, num: function (v) { return typeof v === 'number' ? v : Number(String(v || 0).replace(/[^0-9.-]/g, '')) || 0; }, isAdmin: function () { return !!(window.Admin && Admin.isAdmin()); } });
   if (window.Admin) Admin.init({ conf: function () { return state.conf; }, render: render, refresh: refresh, esc: esc, closeSetup: function () { setupOpen = false; } });
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(function () {});
   render();

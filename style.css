@@ -185,6 +185,8 @@ body.pc #app{will-change:auto;transform:none}
 .pc-big{font-size:26px;font-weight:700;letter-spacing:-.4px}
 .pc-grid{display:grid;gap:12px;align-items:start}
 .pc-grid.g21{grid-template-columns:minmax(0,2fr) minmax(0,1fr)}
+.pc-grid.g11{grid-template-columns:repeat(2,minmax(0,1fr))}
+@media (max-width:1399px){.pc-grid.g11{grid-template-columns:minmax(0,1fr)}}
 .pc-grid.g111{grid-template-columns:repeat(3,minmax(0,1fr))}
 .pc-grid.g111w{grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) minmax(0,1fr)}
 .pc-grid.g211{grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) minmax(0,1fr)}
@@ -230,6 +232,9 @@ body.pc #app{will-change:auto;transform:none}
 .pc-people .person b{font-size:16px}
 main.wide .lc .tip{white-space:normal;max-width:360px}
 main.wide .lc .tip{flex-direction:column;align-items:flex-start;gap:2px}
+
+.pc-split td{padding:9px 6px}
+.pc-tbl .copyamt{flex-direction:row-reverse;vertical-align:middle}
 
 /* 늘어남(+) = 빨강, 줄어듦(−)·부채 = 파랑 */
 /* PC 관리 2단계 */
