@@ -1027,7 +1027,7 @@
       '<div class="adm-bar"><div class="row" style="gap:10px;align-items:center"><span class="muted">적용 월</span>' + monthSel('fmonth', d.months, F.month) +
       '<span class="muted">' + (F.loading && F.month !== d.month ? '그 달로 바꾸는 중…' : '추가 예정 ' + pend + '건') + '</span></div>' +
       '<div class="row" style="gap:8px"><button class="btn ghost sm" data-adm="fadd">+ 새 줄</button>' +
-      '<button class="btn ghost sm" data-adm="finsert" data-sync="fin"' + (!pend || dirty || !ready(F) ? ' disabled' : '') + ' title="' + (dirty ? '먼저 저장해 주세요' : '') + '">' + (F.busy === '넣기' ? '넣는 중…' : '추가 예정 ' + pend + '건 지금 가계부에 넣기') + '</button></div></div>' +
+      (inClose() && pend && L.data && !cMine().length ? '' : '<button class="btn ghost sm" data-adm="finsert" data-sync="fin"' + (!pend || dirty || !ready(F) ? ' disabled' : '') + ' title="' + (dirty ? '먼저 저장해 주세요' : '') + '">' + (F.busy === '넣기' ? '넣는 중…' : '추가 예정 ' + pend + '건 지금 가계부에 넣기') + '</button>') + '</div></div>' +
       mark('fixed') + banner(F.err) + banner(F.msg, 'ok') + done +
       '<div class="tbl-wrap"><table class="tbl fx"><thead><tr><th class="ck">사용</th><th>일</th><th>구분</th><th>분류</th><th>내용</th><th class="num">금액</th><th>결제수단</th><th>계좌 (출금 · 입금)</th><th>연결</th><th>메모</th><th>상태</th><th></th></tr></thead><tbody>' +
       (body || '<tr><td class="empty" colspan="12">고정 내역이 없어요. + 새 줄로 추가해 주세요.</td></tr>') + '</tbody></table></div>' +
@@ -1699,13 +1699,14 @@
     return true;
   }
 
-  /* ======================= 월 마감: 올리기 → 고정 내역 → 평가액 → 정산을 한 화면에서 =======================
+  /* ======================= 월 마감: 고정 내역 → 올리기 → 평가액 → 정산을 한 화면에서 =======================
      새로 만든 표는 없고 각 메뉴의 화면을 그대로 넣어요. 끝났는지는 시트에서 받은 내용으로만 판단해서,
      다른 메뉴나 시트에서 한 일도 그대로 반영돼요. 이 PC에는 '이대로 끝내기'를 누른 단계만 남겨요. */
   var LS_CLOSE = 'dash.admin.close.v1';
   var C = { month: '', step: '', fx: '', ok: {} };
   try { C.ok = JSON.parse(localStorage.getItem(LS_CLOSE) || '{}') || {}; } catch (e) { /* 처음부터 */ }
-  var CS = [['upload', '가계부 올리기'], ['fixed', '고정 내역'], ['vals', '월말 평가액'], ['settle', '정산']];
+  // 고정 내역이 먼저인 까닭: 금액은 파일과 함께 들어가므로, 바뀐 금액을 올린 뒤에 고치면 같은 내역이 두 번 들어갈 수 있음
+  var CS = [['fixed', '고정 내역'], ['upload', '가계부 올리기'], ['vals', '월말 평가액'], ['settle', '정산']];
   function inClose() { return (location.hash || '').slice(1) === 'close'; }
   function cName(k) { return CS.filter(function (x) { return x[0] === k; })[0][1]; }
   function cMonths() {   // 이번 달부터 넉 달 (고정 내역 화면에서 고를 수 있는 지난달과 같음)
@@ -1757,6 +1758,11 @@
     if (r.s !== 'wait' && r.s !== 'err') { if (o.loadErr) r.err = o.loadErr; else r.chk = !ready(o); }
     return r;
   }
+  function cSig(x) { return [x.t, x.s, x.n, numIn(x.a)].join('|'); }
+  function cMine() {   // 그달에 올린 줄. 고정 내역, 정산, 통장 이자처럼 앱이 넣는 줄만 있는 달은 아직 안 올린 달
+    var fx = {}; ((F.data && F.data.items) || []).forEach(function (x) { fx[cSig(x)] = true; });
+    return (L.rows || []).filter(function (x) { return x.d.slice(0, 7) === C.month && x.m !== '정산' && x.n !== '회비 통장 이자' && !fx[cSig(x)]; });
+  }
   function cRaw(k, o) {
     var m = C.month, end = cEnd(), none = o.loadErr ? { s: 'err', t: '불러오지 못했어요' } : { s: 'wait', t: '확인하는 중…' };
     if (!o.data) return none;
@@ -1764,10 +1770,7 @@
     if (k === 'upload') {
       if (S.pv && (!S.pv.manual || M.rows.length)) return { s: 'todo', t: '아직 안 넣은 내역이 있어요' };
       if (!F.data && !F.loadErr) return { s: 'wait', t: '확인하는 중…' };
-      var sig = function (x) { return [x.t, x.s, x.n, numIn(x.a)].join('|'); }, fx = {};
-      ((F.data && F.data.items) || []).forEach(function (x) { fx[sig(x)] = true; });
-      // 고정 내역, 정산, 통장 이자처럼 앱이 넣는 줄만 있는 달은 아직 안 올린 달
-      var mine = (L.rows || []).filter(function (x) { return x.d.slice(0, 7) === m && x.m !== '정산' && x.n !== '회비 통장 이자' && !fx[sig(x)]; });
+      var mine = cMine();
       if (!mine.length) return { s: 'todo', t: '아직 안 올렸어요' };
       var last = mine.reduce(function (a, x) { return x.d > a ? x.d : a; }, ''), t = md(last) + '까지 ' + comma(mine.length) + '줄';
       if (cRunning()) return { s: 'part', hold: true, t: t, why: '아직 ' + cM() + '이 안 끝났어요. 지금까지 쓴 내역은 미리 올려도 되고, 달이 끝나면 나머지를 다시 올려 주세요. 이미 넣은 줄은 건너뛰어요.' };
@@ -1778,19 +1781,32 @@
       if (o.data.month !== m) return none;
       var n = fChanged().length;
       if (n) return { s: 'todo', t: '저장 안 한 줄 ' + n + '개' };
-      if (o.data.pending) return { s: 'todo', t: '넣을 내역 ' + o.data.pending + '건' };
-      var blank = o.data.items.filter(function (x) { return x.use && !(numIn(x.a) > 0); });
-      if (blank.length) return { s: 'part', t: '금액이 빈 줄 ' + blank.length + '개', why: '금액이 비어서 안 들어간 줄이 있어요: ' + blank.map(function (x) { return x.n || x.s; }).join(', ') + '. 금액을 적고 저장하면 넣을 수 있어요.' };
+      if (!L.data && !L.loadErr) return { s: 'wait', t: '확인하는 중…' };
+      var up = cMine(), pend = o.data.pending, its0 = o.data.items, nm = function (x) { return x.n || x.s; };
+      // 관리비처럼 가계부 앱에 적어 올린 것은 금액이 비어 있어도 됨
+      var blank = its0.filter(function (x) { return x.use && !(numIn(x.a) > 0) && !up.some(function (y) { return x.s && y.t === x.t && y.s === x.s; }); });
+      var bl = blank.map(nm).join(', ');
+      if (!up.length && pend) return { s: 'part', ok: '확인했어요', t: '넣을 내역 ' + pend + '건 · 금액 확인', why: '지난달과 금액이 달라진 줄이 있으면 지금 고쳐서 저장해 주세요. ' + pend + '건은 다음 단계에서 가계부 파일과 함께 들어가요.' + (bl ? ' 금액이 빈 줄(' + bl + ')은 가계부 앱에 적었으면 그대로 두고, 아니면 금액이 나온 뒤에 적어도 돼요.' : '') };
+      if (pend) {
+        var fs = {}; its0.forEach(function (x) { fs[cSig(x)] = true; });
+        var twice = its0.filter(function (x) { return x.status === '추가 예정' && up.some(function (y) { return y.t === x.t && y.s === x.s && y.n === x.n && (y.p || '') === (x.p || '') && !fs[cSig(y)]; }); });
+        return { s: 'todo', t: '넣을 내역 ' + pend + '건', why: twice.length ? twice.map(nm).join(', ') + ': 같은 내용이 다른 금액으로 이미 가계부에 있어요. 그대로 넣으면 두 번 들어가니, 가계부 내역에서 그 줄의 금액을 먼저 고쳐 주세요.' : '파일과 함께 안 들어간 고정 내역이에요. 아래 \'지금 가계부에 넣기\'로 넣어 주세요.', link: twice.length ? ['#ledger', '가계부 내역 열기'] : null };
+      }
+      if (blank.length) return { s: 'part', t: '금액이 빈 줄 ' + blank.length + '개', why: '금액이 비어서 안 들어간 줄이 있어요: ' + bl + '. 금액을 적고 저장하면 넣을 수 있어요.' };
       return { s: 'done', t: '모두 들어갔어요' };
     }
     if (k === 'vals') {
-      var its = o.data.items, miss = its.filter(function (it) { return !(it.recs || []).some(function (x) { return x.d >= m + '-01' && x.d <= end; }); });
+      var has = function (it) { return (it.recs || []).some(function (x) { return x.d >= m + '-01' && x.d <= end; }); };
+      // 부동산은 공시지가처럼 값이 바뀐 때만 적으므로, 전에 적은 값이 있으면 빠진 것으로 보지 않음
+      var its = o.data.items.filter(function (it) { return it.group !== '부동산' || has(it) || !(it.recs || []).some(function (x) { return x.d < m + '-01'; }); }), miss = its.filter(function (it) { return !has(it); });
       var ch = V.month === m ? vChanged().length : 0, cnt = (its.length - miss.length) + ' / ' + its.length + '개 저장';
       if (ch) return { s: 'todo', t: cnt + ' · 저장할 계좌 ' + ch + '개' };
       if (miss.length) return { s: 'part', t: cnt, why: '비어 있는 계좌: ' + miss.map(function (it) { return it.acct; }).join(', ') + '. 이번 달에 적을 게 없으면 이대로 끝내도 돼요.' };
       return { s: 'done', t: cnt };
     }
     var x = o.data.months.filter(function (y) { return y.month === m; })[0], yr = Y.data && Y.data.year;
+    // 조회 연도를 새해로 바꾼 뒤의 지난해 12월: 정산 이체가 들어가 있으면 끝난 달
+    if (!x && yr && String(yr) !== m.slice(0, 4) && (L.rows || []).some(function (y) { return y.d.slice(0, 7) === m && y.t === '이체' && y.m === '정산'; })) return { s: 'done', t: '정산이 들어가 있어요' };
     if (!x) return yr && String(yr) !== m.slice(0, 4)
       ? { s: 'todo', t: '조회 연도가 ' + yr + '년이에요', why: '정산은 조회 연도의 달만 할 수 있어요. 지금은 ' + yr + '년이에요.', link: ['#admin', '조회 연도 바꾸기'] }
       : { s: 'todo', t: '정산할 숫자가 없어요' };
@@ -1808,14 +1824,14 @@
     }).join('') + '</ol>';
   }
   function cNote() {
-    var k = C.step, st = cStat(k), out = '', i = CS.map(function (x) { return x[0]; }).indexOf(k);
+    var k = C.step, st = cStat(k), out = '';
     if (k === 'upload' && (st.s === 'err' || st.err)) out += '<div class="banner" role="alert">' + esc(st.err || L.loadErr) + ' <button class="linkbtn" data-adm="again" data-k="ledger">다시 불러오기</button></div>';
     if (k === 'upload' && S.pv) {
       var cut = (S.pv.fixed || []).filter(function (o) { return S.skipFixed[o.r] && String(o.d).slice(0, 7) !== C.month; }).length;
-      if (cut) out += '<div class="banner" role="status">' + cM() + '이 아닌 고정 내역 ' + cut + '건은 빼 뒀어요. ' + cM() + ' 고정 내역은 다음 단계에서 넣어요.</div>';
+      if (cut) out += '<div class="banner" role="status">' + cM() + '이 아닌 고정 내역 ' + cut + '건은 빼 뒀어요. ' + cM() + ' 고정 내역은 첫 단계에서 넣어요.</div>';
     }
     if (k === 'settle' && st.s !== 'done') {
-      var left = ['upload', 'fixed'].filter(function (x) { return ['todo', 'part', 'err'].indexOf(cStat(x).s) >= 0; });
+      var left = ['fixed', 'upload'].filter(function (x) { return ['todo', 'part', 'err'].indexOf(cStat(x).s) >= 0; });
       if (left.length) out += '<div class="banner" role="status">' + left.map(cName).join(', ') + ' 단계가 아직 남았어요. 먼저 끝내야 정산 금액이 맞아요.</div>';
     }
     if (st.s === 'done' && !st.chk && !st.err) {
@@ -1825,11 +1841,11 @@
         out += '<section class="card donecard"><span class="okmark" aria-hidden="true">✓</span><div><b>' + esc(ymText(C.month)) + ' 마감이 끝났어요</b><span>' + (dec ? '한 해가 끝났으니 조회 연도를 ' + (Y.data.year + 1) + '년으로 바꾸면 돼요.' : '네 단계가 모두 시트에 들어갔어요.') + '</span></div><div class="foot-btns">' +
           (dec ? '<a class="btn sm" href="#admin">조회 연도 바꾸기</a>' : '<button class="btn sm" data-adm="todash">대시보드에서 보기</button>') + '</div></section>';
       } else {
-        var nx = CS.slice(i + 1).concat(CS.slice(0, i)).filter(function (x) { return left2.indexOf(x) >= 0; })[0];
+        var nx = left2[0];   // 앞 단계가 남았으면 그것부터
         out += '<div class="cnext"><span><b>' + esc(cName(k)) + ' 단계는 끝났어요</b>' + (st.ok ? ' <button class="linkbtn" data-adm="cundo" data-k="' + k + '">끝낸 것 취소</button>' : '') + '</span>' + (nx ? '<button class="btn sm" data-adm="cstep" data-k="' + nx[0] + '">다음: ' + esc(nx[1]) + '</button>' : '') + '</div>';
       }
     } else if (st.why && !st.chk) {
-      out += '<div class="cnext part"><span>' + esc(st.why) + '</span>' + (st.link ? '<a class="btn ghost sm" href="' + st.link[0] + '">' + esc(st.link[1]) + '</a>' : st.s === 'part' && !st.hold ? '<button class="btn ghost sm" data-adm="cok" data-k="' + k + '">이대로 끝내기</button>' : '') + '</div>';
+      out += '<div class="cnext part"><span>' + esc(st.why) + '</span>' + (st.link ? '<a class="btn ghost sm" href="' + st.link[0] + '">' + esc(st.link[1]) + '</a>' : st.s === 'part' && !st.hold ? '<button class="btn ghost sm" data-adm="cok" data-k="' + k + '">' + (typeof st.ok === 'string' ? st.ok : '이대로 끝내기') + '</button>' : '') + '</div>';
     }
     return '<div class="cnote" data-sync="cnote">' + out + '</div>';
   }
