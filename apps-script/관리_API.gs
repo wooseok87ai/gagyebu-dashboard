@@ -7,6 +7,7 @@
  *   '앱 기록' 탭(없으면 새로 만듦), '투자금 관리' 평가액 기록 T:W, '고정 내역' B:M 입력 칸.
  *   설정 화면에서 조회 연도를 바꾸면 '설정' 조회 연도 칸에 쓰고 '정산' E4(직접 지정)를 비워요. 수식 칸은 건드리지 않아요.
  *   폴리오에 들어온 추가저축 입금이 정산 금액과 같으면 '가계부 기록'에 정산 줄을 넣어요 (매일 저녁 한 번, PC 화면을 열 때도).
+ *   이때 폴리오가 늦게 넣은 거래로 지난 순자산을 다시 계산했으면 '투자금 관리' 월말 평가액(V, W열)도 따라 고쳐요. 손으로 적은 값은 그대로 둬요.
  *   정산·회비 화면에서 회비 통장 총액을 적으면 늘어난 이자를 '가계부 기록'에 수입 한 줄로 넣어요.
  *   분류·결제수단 화면에서는 '설정' 분류 표·결제수단 표와 '앱 가져오기' 변환 규칙(AD:AG, AQ:AS)에 써요.
  *   예산 탭에서는 '설정' 지출 분류 표의 월 예산 줄(86행)에 써요.
@@ -688,8 +689,10 @@ function admDepLook_(ss) {
   return { all: all, deps: deps, lines: lines, st: st, res: admDepMatch_(deps, lines, all.months, st) };
 }
 function admDeposits_(ss) {
-  var auto = admDepTrigger_(), x = admDepLook_(ss), made = [];
-  if (!x) return { ok: true, linked: false, ask: [] };
+  var auto = admDepTrigger_(), vals = { n: 0 }, x, made = [];
+  try { vals = admFolioFix_(ss); } catch (e) { vals.error = String(e && e.message || e); }   // 평가액을 못 고쳐도 입금은 맞춰 봄
+  x = admDepLook_(ss);
+  if (!x) return { ok: true, linked: false, ask: [], vals: vals };
   x.res.put.forEach(function (p) {
     var id = admBatchId_(ss), put = admAppend_(ss, p.lines, id, '추가저축 입금 ' + p.d + ' → ' + p.month + ' 정산', 0, p.lines.length, 0);
     if (!put.ok) throw new Error(put.error);
@@ -698,7 +701,7 @@ function admDeposits_(ss) {
     made.push({ id: id, month: p.month, a: p.a, count: p.lines.length });
   });
   if (made.length) { admDashCacheClear_(); SpreadsheetApp.flush(); }
-  return { ok: true, linked: true, auto: auto, target: x.all.target, ask: x.res.ask, last: x.deps.length ? x.deps[x.deps.length - 1].d : '', made: made };
+  return { ok: true, linked: true, auto: auto, target: x.all.target, ask: x.res.ask, last: x.deps.length ? x.deps[x.deps.length - 1].d : '', made: made, vals: vals };
 }
 function admDepositSave_(ss, body) {
   var x = admDepLook_(ss), q = x && x.res.ask.filter(function (y) { return y.id === body.id; })[0];
@@ -724,6 +727,41 @@ function admDepositSave_(ss, body) {
   admDashCacheClear_(); SpreadsheetApp.flush();
   return admDeposits_(ss);
 }
+// 폴리오에 거래를 늦게 넣어 지난 순자산이 다시 계산되면, 그 값을 옮겨 적은 월말 평가액도 따라 고쳐요.
+// 폴리오는 고치기 전 값을 자산기록 D열에 남겨요. 가계부 값이 그중 하나와 같을 때만 고치니, 손으로 적거나 고친 값은 그대로예요.
+function admFolioFix_(ss) {
+  var props = PropertiesService.getScriptProperties(), at = props.getProperty('FOLIO_SHEET_ID') || props.getProperty('FOLIO_SHEET'), out = { n: 0 };
+  if (!at) return out;
+  var m = String(at).match(/\/d\/([a-zA-Z0-9_-]{20,})/), sh = SpreadsheetApp.openById(m ? m[1] : String(at).trim()).getSheetByName(FOLIO_TAB);
+  if (!sh || sh.getLastRow() < 2) return out;
+  var hist = {}, any = false;
+  sh.getRange(2, 1, sh.getLastRow() - 1, 4).getValues().forEach(function (r) {
+    var d = r[0] instanceof Date ? Utilities.formatDate(r[0], 'Asia/Seoul', 'yyyy-MM-dd') : String(r[0]).slice(0, 10), a = String(r[1]).replace(/^'/, '');
+    if (r[3] !== '') any = true;
+    (hist[a] = hist[a] || []).push({ d: d, v: Math.round(Number(r[2]) || 0), old: String(r[3]).split(',').map(function (x) { return Number(x); }).filter(function (x) { return x; }) });
+  });
+  if (!any) return out;
+  // 가계부 계좌 하나에 폴리오 계좌 하나가 이어진 것만 봄
+  var map = admFolioMapGet_(), link = ss.getSheetByName('폴리오 연결'), pair = {};
+  if (link && link.getLastRow() > 1) link.getRange(2, 1, link.getLastRow() - 1, 2).getValues().forEach(function (r) { var h = String(r[1]).trim(); if (h) pair[h] = pair[h] ? '-' : String(r[0]).trim(); });
+  var inv = ss.getSheetByName(ADM2.INV), tz = admTz_(ss), rng = inv.getRange(ADM2.V_FIRST, 20, ADM2.V_LAST - ADM2.V_FIRST + 1, 4), what = [];   // T:W
+  rng.getValues().forEach(function (r, i) {
+    var day = admYmd_(r[0], tz), name = String(r[1]), was = Math.round(Number(r[2]) || 0), list = hist[pair[name] || map[name] || name];
+    if (!day || !was || !list) return;
+    var from = Utilities.formatDate(new Date(new Date(day + 'T12:00:00+09:00').getTime() - 7 * 864e5), 'Asia/Seoul', 'yyyy-MM-dd'), h = null;
+    list.forEach(function (x) { if (x.d <= day && x.d >= from && (!h || x.d >= h.d)) h = x; });
+    if (!h || !h.v || h.v === was || h.old.indexOf(was) < 0) return;
+    var row = ADM2.V_FIRST + i, memo = String(r[3] || '').replace(/ ?\/? ?늦게 넣은 거래 반영.*$/, '');
+    inv.getRange(row, 22).setValue(h.v);
+    inv.getRange(row, 23).setValue((memo ? memo + ' / ' : '') + '늦게 넣은 거래 반영 (전: ' + admWon_(h.old[0]) + ')');
+    what.push(name + ' ' + day.slice(0, 7)); out.n++;
+  });
+  if (out.n) {
+    admLogSheet_(ss).appendRow([admBatchId_(ss), new Date(), '월말 평가액 다시 맞춤: ' + what.join(', ').slice(0, 200), 0, out.n, 0, '', '', '고침', '', '', '', '']);
+    admDashCacheClear_(); SpreadsheetApp.flush();
+  }
+  return out;
+}
 // 추가저축을 내보내는 급여통장: 추가저축 계좌 소유자의 통장, 소유자가 공동이면 첫 번째 사람의 통장 (정산 넣기와 같음)
 function admDepWallet_(ss, all) {
   var acc = ss.getSheetByName('설정').getRange('B38:E67').getValues(), t = acc.filter(function (v) { return v[0] === all.target; })[0];
@@ -743,7 +781,7 @@ function admDepTrigger_() {
 function writeDeposits() {
   var lock = LockService.getScriptLock();
   lock.waitLock(30000);
-  try { var r = admDeposits_(SpreadsheetApp.getActiveSpreadsheet()); Logger.log('새로 적은 정산 ' + (r.made || []).length + '건, 물어볼 입금 ' + r.ask.length + '건'); }
+  try { var r = admDeposits_(SpreadsheetApp.getActiveSpreadsheet()); Logger.log('새로 적은 정산 ' + (r.made || []).length + '건, 물어볼 입금 ' + r.ask.length + '건, 다시 맞춘 월말 평가액 ' + r.vals.n + '개'); }
   finally { lock.releaseLock(); }
 }
 

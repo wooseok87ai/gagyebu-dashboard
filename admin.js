@@ -873,7 +873,8 @@
 
   // ---------- 추가저축 입금 ----------
   function depsIn(d) {
-    if (d.made && d.made.length) { stale([T, Y, F, L, H]); host.refresh(true); }
+    if (d.vals && d.vals.n) stale([V]);
+    if ((d.made && d.made.length) || (d.vals && d.vals.n)) { stale([T, Y, F, L, H]); host.refresh(true); }
     if (['', '#home', '#settle', '#close'].indexOf(location.hash || '') < 0) return;
     setTimeout(function () { var back = grab(); host.render(); back(); }, 0);
   }

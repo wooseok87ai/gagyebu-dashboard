@@ -20,9 +20,9 @@ function sheet(name) {
   };
   return sh;
 }
-function world({ year = '2027', settle = {}, ledger = [], deposits = [] }) {
+function world({ hist = [], vals = [], links = [], year = '2027', settle = {}, ledger = [], deposits = [] }) {
   const tabs = {}, props = { FOLIO_SHEET_ID: 'x'.repeat(30) }, triggers = [], book = (t) => ({ getSheetByName: (n) => t[n] || null, insertSheet: (n) => (t[n] = sheet(n)), getSpreadsheetTimeZone: () => 'Asia/Seoul' });
-  for (const n of ['가계부 기록', '정산', '설정']) tabs[n] = sheet(n);
+  for (const n of ['가계부 기록', '정산', '설정', '투자금 관리', '폴리오 연결']) tabs[n] = sheet(n);
   const s = tabs['정산'];
   s.put(4, 3, D(year + '-01-01')); s.put(4, 9, '추가저축'); s.put(8, 2, '가'); s.put(9, 2, '나'); s.put(17, 2, '가 잉여금'); s.put(18, 2, '나 잉여금');
   for (let m = 1; m <= 12; m++) {
@@ -34,11 +34,14 @@ function world({ year = '2027', settle = {}, ledger = [], deposits = [] }) {
   const tr = sheet('거래'); tr.put(1, 1, '번호');
   const add = (d, a, kind = '입금', acct = '추가저축') => tr.appendRow(['n', D(d), acct, kind, '', '이체입금', 0, 0, a]);
   deposits.forEach((x) => add(...x));
+  const hs = sheet('자산기록'); [['날짜', '계좌', '순자산', '고치기 전'], ...hist].forEach((v, i) => v.forEach((x, j) => hs.put(1 + i, 1 + j, x)));
+  vals.forEach((v, i) => [D(v[0]), v[1], v[2], v[3] || ''].forEach((x, j) => tabs['투자금 관리'].put(10 + i, 20 + j, x)));
+  [['폴리오 계좌', '가계부 계좌'], ...links].forEach((v, i) => v.forEach((x, j) => tabs['폴리오 연결'].put(1 + i, 1 + j, x)));
   const ctx = {
     console, Logger: { log() {} }, LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) }, CacheService: { getScriptCache: () => ({ removeAll() {} }) },
     PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => props[k] ?? null, setProperty: (k, v) => { props[k] = v; } }) },
     Utilities: { formatDate: (d, tz, f) => f === 'yyyy-MM' ? ymd(d).slice(0, 7) : f === 'yyyyMMdd-HHmmss' ? ymd(d).replace(/-/g, '') + '-000000' : ymd(d) },
-    SpreadsheetApp: { getActiveSpreadsheet: () => ss, openById: () => book({ '거래': tr }), flush() {} },
+    SpreadsheetApp: { getActiveSpreadsheet: () => ss, openById: () => book({ '거래': tr, '자산기록': hs }), flush() {} },
     ScriptApp: { getProjectTriggers: () => triggers, newTrigger: (fn) => { const t = { getHandlerFunction: () => fn, timeBased: () => t, everyDays: () => t, atHour: () => t, inTimezone: () => t, create: () => triggers.push(t) }; return t; } }
   };
   const ss = book(tabs);
@@ -46,7 +49,8 @@ function world({ year = '2027', settle = {}, ledger = [], deposits = [] }) {
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../apps-script/관리_API.gs'), 'utf8'), ctx);
   const rows = () => { const l = tabs['가계부 기록'], out = []; for (let r = 4; r <= l.getLastRow(); r++) if (l.get(r, 2)) out.push([ymd(l.get(r, 2)), l.get(r, 3), l.get(r, 6), l.get(r, 7), l.get(r, 9), l.get(r, 10)].join(' ')); return out; };
   const surplus = (ym, x) => { const c = 2 + Number(ym.slice(5)); s.put(17, c, x[0]); s.put(18, c, x[1]); s.put(19, c, x[0] + x[1]); };
-  return { surplus, run: () => JSON.parse(JSON.stringify(ctx.admDeposits_(ss))), save: (id, v) => JSON.parse(JSON.stringify(ctx.admDepositSave_(ss, { id, v }))), undo: (id) => ctx.admUndo_(ss, { id }), rows, add, triggers, settle: (m) => ctx.admSettle_(ss, { month: m }, true) };
+  const values = () => vals.map((_, i) => [tabs['투자금 관리'].get(10 + i, 22), tabs['투자금 관리'].get(10 + i, 23)]);
+  return { values, surplus, run: () => JSON.parse(JSON.stringify(ctx.admDeposits_(ss))), save: (id, v) => JSON.parse(JSON.stringify(ctx.admDepositSave_(ss, { id, v }))), undo: (id) => ctx.admUndo_(ss, { id }), rows, add, triggers, settle: (m) => ctx.admSettle_(ss, { month: m }, true) };
 }
 const J = { '2027-01': [1000000, 500000] };
 
@@ -87,4 +91,12 @@ test('하루에 나눠 보낸 돈은 더해서 맞춤', () => { const w = world(
 test('가계부를 늦게 올려 정산이 나중에 맞으면 그때 저절로 적음', () => {
   const w = world({ settle: { '2027-01': [900000, 500000] }, deposits: [['2027-02-02', 1500000]] }); assert.equal(w.run().ask.length, 1);
   w.surplus('2027-01', [1000000, 500000]); const r = w.run(); assert.deepEqual([r.made.length, r.ask.length, w.rows().length], [1, 0, 2]);
+});
+test('폴리오가 다시 계산한 월말 값만 따라 고치고 손으로 적은 값은 둠', () => {
+  const w = world({ links: [['ISA', '하은 ISA'], ['연금', '연금'], ['가', '합친 계좌'], ['나', '합친 계좌']],
+    hist: [['2027-01-29', 'ISA', 900, '800'], ['2027-01-30', 'ISA', 1000, '850, 900'], ['2027-02-01', 'ISA', 5, '4'], ['2027-01-31', '연금', 700, '600'], ['2027-01-31', '가', 50, '40'], ['2027-02-28', '연금', 800]],
+    vals: [['2027-01-31', '하은 ISA', 850], ['2027-01-31', '연금', 610, '직접 적음'], ['2027-01-31', '합친 계좌', 40], ['2027-02-28', '연금', 800], ['2026-12-31', '하은 ISA', 850]] });
+  assert.equal(w.run().vals.n, 1);
+  assert.deepEqual(w.values(), [[1000, '늦게 넣은 거래 반영 (전: 850원)'], [610, '직접 적음'], [40, ''], [800, ''], [850, '']]);
+  assert.equal(w.run().vals.n, 0);
 });
