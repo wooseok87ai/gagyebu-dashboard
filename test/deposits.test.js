@@ -42,7 +42,7 @@ function world({ hist = [], vals = [], links = [], year = '2027', settle = {}, l
     PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => props[k] ?? null, setProperty: (k, v) => { props[k] = v; } }) },
     Utilities: { formatDate: (d, tz, f) => f === 'yyyy-MM' ? ymd(d).slice(0, 7) : f === 'yyyyMMdd-HHmmss' ? ymd(d).replace(/-/g, '') + '-000000' : ymd(d) },
     SpreadsheetApp: { getActiveSpreadsheet: () => ss, openById: () => book({ '거래': tr, '자산기록': hs }), flush() {} },
-    ScriptApp: { getProjectTriggers: () => triggers, newTrigger: (fn) => { const t = { getHandlerFunction: () => fn, timeBased: () => t, everyDays: () => t, atHour: () => t, inTimezone: () => t, create: () => triggers.push(t) }; return t; } }
+    ScriptApp: { getProjectTriggers: () => triggers.slice(), deleteTrigger: (t) => triggers.splice(triggers.indexOf(t), 1), newTrigger: (fn) => { const t = { getHandlerFunction: () => fn, timeBased: () => t, everyDays: () => t, atHour: () => t, inTimezone: () => t, create: () => triggers.push(t) }; return t; } }
   };
   const ss = book(tabs);
   vm.createContext(ctx); ctx.Date = Date;
@@ -50,7 +50,7 @@ function world({ hist = [], vals = [], links = [], year = '2027', settle = {}, l
   const rows = () => { const l = tabs['가계부 기록'], out = []; for (let r = 4; r <= l.getLastRow(); r++) if (l.get(r, 2)) out.push([ymd(l.get(r, 2)), l.get(r, 3), l.get(r, 6), l.get(r, 7), l.get(r, 9), l.get(r, 10)].join(' ')); return out; };
   const surplus = (ym, x) => { const c = 2 + Number(ym.slice(5)); s.put(17, c, x[0]); s.put(18, c, x[1]); s.put(19, c, x[0] + x[1]); };
   const values = () => vals.map((_, i) => [tabs['투자금 관리'].get(10 + i, 22), tabs['투자금 관리'].get(10 + i, 23)]);
-  return { values, surplus, run: () => JSON.parse(JSON.stringify(ctx.admDeposits_(ss))), save: (id, v) => JSON.parse(JSON.stringify(ctx.admDepositSave_(ss, { id, v }))), undo: (id) => ctx.admUndo_(ss, { id }), rows, add, triggers, settle: (m) => ctx.admSettle_(ss, { month: m }, true) };
+  return { props, nightly: () => ctx.writeDeposits(), values, surplus, run: () => JSON.parse(JSON.stringify(ctx.admDeposits_(ss))), save: (id, v) => JSON.parse(JSON.stringify(ctx.admDepositSave_(ss, { id, v }))), undo: (id) => ctx.admUndo_(ss, { id }), rows, add, triggers, settle: (m) => ctx.admSettle_(ss, { month: m }, true) };
 }
 const J = { '2027-01': [1000000, 500000] };
 
@@ -99,4 +99,9 @@ test('폴리오가 다시 계산한 월말 값만 따라 고치고 손으로 적
   assert.equal(w.run().vals.n, 1);
   assert.deepEqual(w.values(), [[1000, '늦게 넣은 거래 반영 (전: 850원)'], [610, '직접 적음'], [40, ''], [800, ''], [850, '']]);
   assert.equal(w.run().vals.n, 0);
+});
+test('코드가 바뀌면 PC 화면을 열 때만 트리거를 새로 걸고 하나만 남김', () => {
+  const w = world({}); w.run(); const a = w.triggers[0]; w.run(); assert.equal(w.triggers[0], a);
+  w.props.DEPOSITS_CODE = '1'; w.nightly(); assert.equal(w.triggers[0], a);
+  w.run(); assert.equal(w.triggers.length, 1); assert.notEqual(w.triggers[0], a);
 });

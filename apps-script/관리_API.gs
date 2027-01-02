@@ -594,7 +594,7 @@ function admSettle_(ss, body, doInsert) {
 //  1) 가계부의 그달이나 전달에 같은 금액이 이미 있으면 끝난 것
 //  2) 없고, 전달이나 그달 정산의 추가저축 금액과 같으면 '가계부에 정산 넣기'와 똑같이 그달 말일로 넣음
 //  3) 금액이 다르면 넣지 않고 화면에서 어느 달 저축인지 물어봄. 고른 답은 스크립트 속성 DEPOSITS에 남김
-var ADM_DEP = { FROM: '2027-01-01', TAB: '거래', MIN: 1000, PROP: 'DEPOSITS', DAYS: 400 };
+var ADM_DEP = { FROM: '2027-01-01', TAB: '거래', MIN: 1000, PROP: 'DEPOSITS', DAYS: 400, CODE: 2 };   // CODE: 저녁 실행이 쓰는 코드를 고치면 1 올림
 function admYmAdd_(ym, n) { var d = new Date(Date.UTC(+ym.slice(0, 4), +ym.slice(5, 7) - 1 + n, 1)); return d.toISOString().slice(0, 7); }
 function admWon_(n) { return String(Math.round(n)).replace(/\B(?=(\d{3})+$)/g, ',') + '원'; }
 function admDepRows_(target) {
@@ -688,8 +688,8 @@ function admDepLook_(ss) {
   var st = admDepState_(ss);
   return { all: all, deps: deps, lines: lines, st: st, res: admDepMatch_(deps, lines, all.months, st) };
 }
-function admDeposits_(ss) {
-  var auto = admDepTrigger_(), vals = { n: 0 }, x, made = [];
+function admDeposits_(ss, nightly) {
+  var auto = nightly || admDepTrigger_(), vals = { n: 0 }, x, made = [];
   try { vals = admFolioFix_(ss); } catch (e) { vals.error = String(e && e.message || e); }   // 평가액을 못 고쳐도 입금은 맞춰 봄
   x = admDepLook_(ss);
   if (!x) return { ok: true, linked: false, ask: [], vals: vals };
@@ -769,11 +769,16 @@ function admDepWallet_(ss, all) {
   var w = own.filter(function (v) { return String(v[0]).indexOf('급여') >= 0; })[0] || own[0];
   return w ? String(w[0]) : '';
 }
-// 매일 저녁 8시대에 한 번 (iMac이 폴리오에 새 거래를 적은 뒤). 처음 쓸 때 저절로 걸려요
+// 매일 저녁 8시대에 한 번 (iMac이 폴리오에 새 거래를 적은 뒤). 처음 쓸 때 저절로 걸려요.
+// 웹 앱에서 건 트리거는 그때 배포된 버전에 묶여 새로 배포해도 옛 코드로 돌아요. 그래서 CODE가 바뀌면 PC 화면을 열 때 새로 걸고 옛것을 지워요.
+// 저녁 실행 자신은 옛 버전일 수 있어 트리거를 건드리지 않아요.
 function admDepTrigger_() {
   try {
-    if (!ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'writeDeposits'; }))
-      ScriptApp.newTrigger('writeDeposits').timeBased().everyDays(1).atHour(20).inTimezone('Asia/Seoul').create();
+    var props = PropertiesService.getScriptProperties(), old = ScriptApp.getProjectTriggers().filter(function (t) { return t.getHandlerFunction() === 'writeDeposits'; });
+    if (old.length === 1 && props.getProperty('DEPOSITS_CODE') === String(ADM_DEP.CODE)) return true;
+    ScriptApp.newTrigger('writeDeposits').timeBased().everyDays(1).atHour(20).inTimezone('Asia/Seoul').create();
+    old.forEach(function (t) { ScriptApp.deleteTrigger(t); });
+    props.setProperty('DEPOSITS_CODE', String(ADM_DEP.CODE));
     return true;
   } catch (e) { return false; }
 }
@@ -781,7 +786,7 @@ function admDepTrigger_() {
 function writeDeposits() {
   var lock = LockService.getScriptLock();
   lock.waitLock(30000);
-  try { var r = admDeposits_(SpreadsheetApp.getActiveSpreadsheet()); Logger.log('새로 적은 정산 ' + (r.made || []).length + '건, 물어볼 입금 ' + r.ask.length + '건, 다시 맞춘 월말 평가액 ' + r.vals.n + '개'); }
+  try { var r = admDeposits_(SpreadsheetApp.getActiveSpreadsheet(), true); Logger.log('새로 적은 정산 ' + (r.made || []).length + '건, 물어볼 입금 ' + r.ask.length + '건, 다시 맞춘 월말 평가액 ' + r.vals.n + '개'); }
   finally { lock.releaseLock(); }
 }
 
