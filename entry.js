@@ -183,12 +183,10 @@
     var from = (opt().keep || {})[f.l], to = f.o || (opt().payAcct || {})[f.p];
     return '<p class="note" style="margin:0">' + (from && to ? (from === to ? '회비 통장에서 바로 나간 돈이라 환급 줄은 넣지 않아요.' : esc(from) + '에서 ' + esc(to) + ' 계좌로 같은 금액을 돌려받는 이체도 함께 들어가요.') : '결제수단을 고르면 회비 통장에서 돌려받는 이체도 함께 들어가요.') + '</p>';
   }
-  // 적는 글자와 맞는 예전 내역, 비어 있으면 요즘 자주 쓴 내역
+  // 내용을 적기 시작하면 글자가 맞는 예전 내역을 보여 줌 (빈 칸일 때는 아무것도 안 보여 줌)
   function paintSug() {
-    if (!$('e-sug')) return;
-    var q = f.n.trim().toLowerCase(), list = ((base && base.hist) || []).filter(function (h) { return h[0] === f.t; }), from = day(-120);
-    list = q ? list.filter(function (h) { return h[1].toLowerCase().indexOf(q) >= 0 && h[1] !== f.n.trim(); }) : list.filter(function (h) { return h[7] >= from && h[6] > 1; }).sort(function (a, b) { return b[6] - a[6]; });
-    put('e-sug', editId && !q ? '' : list.slice(0, 6).map(function (h) { return '<button type="button" class="chip sm" data-en="sug" data-v="' + esc(h[1]) + '">' + esc(h[1]) + (h[3] || h[2] ? '<small>' + esc(h[3] || h[2]) + '</small>' : '') + '</button>'; }).join(''));
+    var q = f.n.trim().toLowerCase(), list = q ? ((base && base.hist) || []).filter(function (h) { return h[0] === f.t && h[1].toLowerCase().indexOf(q) >= 0 && h[1] !== f.n.trim(); }) : [];
+    put('e-sug', list.slice(0, 6).map(function (h) { return '<button type="button" class="chip sm" data-en="sug" data-v="' + esc(h[1]) + '">' + esc(h[1]) + (h[3] || h[2] ? '<small>' + esc(h[3] || h[2]) + '</small>' : '') + '</button>'; }).join(''));
   }
   function paintNote() {
     put('e-note', (err ? '<div class="banner" role="alert">' + esc(err) + '</div>' : '') + (warn ? '<div class="banner" role="alert">' + esc(warn) + '</div>' : ''));
