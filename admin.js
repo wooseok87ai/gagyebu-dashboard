@@ -22,11 +22,19 @@
   function on() { return !!(isAdmin() && host && host.conf() && wide()); }
 
   /* ---------- 스크립트에 요청 ---------- */
+  // 읽기만 하는 요청은 응답을 못 받으면(Failed to fetch) 잠깐 쉬고 두 번까지 다시 보냄. 시트에 쓰는 요청은 두 번 들어갈 수 있어 다시 보내지 않음
+  var READS = ['ping', 'history', 'vals', 'ledgerList', 'accounts', 'manualOpen', 'year', 'cats', 'settle', 'fixedList', 'duesCheck'];
+  function send(url, opt, again) {
+    return fetch(url, opt).catch(function () {
+      if (again > 0) return new Promise(function (ok) { setTimeout(ok, again > 1 ? 1000 : 3000); }).then(function () { return send(url, opt, again - 1); });
+      throw Object.assign(new Error(navigator.onLine === false ? '인터넷에 연결되어 있지 않아요' : '시트 스크립트에서 응답을 받지 못했어요'), { lost: true });
+    });
+  }
   function api(action, payload) {
     var c = host.conf();
     var body = JSON.stringify(Object.assign({ key: conf && conf.key, action: action }, payload || {}));
     // text/plain 이라 미리 묻는 요청(CORS preflight) 없이 바로 보내져요
-    return fetch(c.url, { method: 'POST', body: body, headers: { 'Content-Type': 'text/plain;charset=utf-8' }, redirect: 'follow' })
+    return send(c.url, { method: 'POST', body: body, headers: { 'Content-Type': 'text/plain;charset=utf-8' }, redirect: 'follow' }, READS.indexOf(action) >= 0 ? 2 : 0)
       .then(function (r) { if (!r.ok) throw new Error('응답 ' + r.status); return r.text(); })
       .then(function (t) {
         var d; try { d = JSON.parse(t); } catch (e) { throw new Error('스크립트에 관리 기능(관리_API.gs)이 아직 없거나 새 버전으로 배포되지 않았어요'); }
@@ -640,13 +648,19 @@
       (I.msg ? '<div class="banner ok" role="status">' + esc(I.msg) + ' <a href="#history">올리기 기록</a>에서 되돌릴 수 있어요.</div>' : '') + '</div>';
   }
   function duesErr(e) { return e.message === '모르는 요청이에요' ? '이 기능을 쓰려면 시트의 관리_API 스크립트를 새 판으로 바꾸고 새 버전으로 배포해 주세요.' : e.message; }
+  // 계산 요청이 끝내 안 되면 가벼운 확인 요청을 보내, 스크립트 전체가 안 되는지 이 계산만 안 되는지 나눠서 알려 줌
+  function duesWhy(e) {
+    if (!e.lost || navigator.onLine === false) return Promise.resolve(duesErr(e));
+    return api('ping').then(function () { return '스크립트 연결은 되는데 이자 계산만 응답이 없어요. 잠시 뒤에 다시 눌러 주세요.'; },
+      function (x) { return x.lost ? '관리 스크립트에서 응답이 없어요. Apps Script에 관리_API 파일이 그대로 있는지, 새 버전으로 배포했는지 봐 주세요.' : duesErr(x); });
+  }
   function checkDues() {
     if (I.busy) return;
     var n = String(I.total).trim() === '' ? null : numIn(I.total), asked = I.total;
     I.res = null; I.msg = ''; I.err = n == null ? '통장에 있는 총액을 적어 주세요' : '';
     if (n == null) { host.render(); return; }
     I.busy = '계산'; host.render();
-    api('duesCheck', { total: n }).then(function (d) { if (I.total === asked) I.res = d; }).catch(function (e) { if (I.total === asked) I.err = duesErr(e); })
+    api('duesCheck', { total: n }).then(function (d) { if (I.total === asked) I.res = d; }).catch(function (e) { return duesWhy(e).then(function (t) { if (I.total === asked) I.err = t; }); })
       .then(function () { I.busy = ''; host.render(); });
   }
   function saveDues() {
@@ -654,7 +668,7 @@
     I.busy = '저장'; I.err = ''; host.render();
     api('duesInterest', { total: r.total, diff: r.diff }).then(function (d) {
       I.res = null; I.total = ''; I.msg = '이자 ' + comma(d.diff) + '원을 넣었어요.'; stale([T, Y, F, L, H]); host.refresh(true);
-    }).catch(function (e) { I.err = '넣지 못했어요: ' + duesErr(e); I.res = (e.data && e.data.check) || null; stale([L, H]); })   // 응답만 못 받았을 수 있어 다시 계산하게 함
+    }).catch(function (e) { I.err = e.lost ? duesErr(e) + '. 이미 들어갔을 수 있으니 이자 계산을 다시 눌러 확인해 주세요.' : '넣지 못했어요: ' + duesErr(e); I.res = (e.data && e.data.check) || null; stale([L, H]); })   // 응답만 못 받았을 수 있어 다시 계산하게 함
       .then(function () { I.busy = ''; host.render(); });
   }
   document.addEventListener('input', function (e) {
