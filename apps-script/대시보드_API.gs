@@ -61,20 +61,22 @@ function dashBuild_() {
   var settings = dashSettings_(ss);
   var invest = dashInvest_(ss), inInvest = {};
   invest.accounts.forEach(function (a) { inInvest[a.name] = true; });
+  var settle = dashSettle_(ss);
+  var ledger = dashLedger_(ss, tz, settings.accountGroup, settle);
   return {
     ok: true,
     generatedAt: Utilities.formatDate(new Date(), tz, "yyyy-MM-dd'T'HH:mm:ss"),
     year: settings.year,
     baseDate: settings.baseDate,
     users: settings.users,
-    ledger: dashLedger_(ss, tz, settings.accountGroup),
+    ledger: ledger,
     assets: dashYearlyGroups_(ss, tz, dashAssets_(ss)),
     invest: invest,
     // 투자·연금 목록에 이미 있는 계좌는 예·적금에서 빼요
     savings: dashSavings_(ss).filter(function (x) { return !inInvest[x.name]; }),
     debts: dashDebts_(ss),
     dues: dashDues_(ss),
-    settle: dashSettle_(ss),
+    settle: settle,
     fixed: dashFixed_(ss)
   };
 }
@@ -160,7 +162,9 @@ function dashSettings_(ss) {
 
 /* ---------- 가계부 기록: 월별 집계 ---------- */
 
-function dashLedger_(ss, tz, accountGroup) {
+// settle를 넘기면 모든 연도의 달별 정산금을 settle.history에 채워요.
+// 시트 '월별 잉여금' 표와 같은 계산: 잉여금 = 정산 금액 합계 − 추가저축으로 보낸 줄, sent = 실제 보낸 추가저축
+function dashLedger_(ss, tz, accountGroup, settle) {
   accountGroup = accountGroup || {};
   var sh = dashSheet_(ss, DASH_SHEETS.ledger);
   var head = sh.getRange(1, 1, 6, 22).getValues();
@@ -172,6 +176,10 @@ function dashLedger_(ss, tz, accountGroup) {
     date: col('날짜'), type: col('구분'), cat: col('대분류'), sub: col('소분류'), desc: col('내용'),
     amt: col('금액'), pay: col('결제수단'), link: col('연결(부채·회비)'), who: col('정산 대상'), out: col('실제 출금 계좌'), dues: col('회비 증감')
   };
+  var S = { amt: H.indexOf('정산 금액'), item: H.indexOf('정산 항목'), inn: H.indexOf('입금 계좌') };
+  var people = ((settle && settle.people) || []).map(function (p) { return p.name; }).filter(function (x) { return x !== '합계'; });
+  var hist = people.length && S.amt >= 0 && S.item >= 0 && S.inn >= 0 ? (settle.history = {}) : null;
+  var thisYm = Utilities.formatDate(new Date(), tz, 'yyyy-MM');
   var last = sh.getLastRow();
   var n = last - (hr + 1);
   if (n <= 0) return { months: {}, latestMonth: '' };
@@ -188,6 +196,12 @@ function dashLedger_(ss, tz, accountGroup) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(ds)) continue;
     var ym = ds.slice(0, 7);
     var type = String(row[C.type]).trim();
+    if (hist && ym <= thisYm && dashNum_(row[S.amt])) {
+      var h = hist[ym];
+      if (!h) { h = hist[ym] = { surplus: {}, sent: 0 }; people.forEach(function (p) { h.surplus[p] = 0; }); }
+      if (settle.target && String(row[S.item]).trim() === '저축/투자' && String(row[S.inn]).trim() === settle.target) h.sent -= dashNum_(row[S.amt]);
+      else { var sw = String(row[C.who]).trim(); if (sw in h.surplus) h.surplus[sw] += dashNum_(row[S.amt]); }
+    }
     var amt = dashNum_(row[C.amt]);
     if (!amt) continue;
     var m = months[ym] || (months[ym] = { income: 0, expense: 0, saving: 0, invest: 0, debt: 0, fromSavings: 0, fromSavingsItems: [], duesAdj: 0, incomeByCat: {}, expenseByCat: {}, incomeByWho: {}, expenseByWho: {}, expenseByWhoCat: {}, incomeByWhoCat: {}, count: 0 });
