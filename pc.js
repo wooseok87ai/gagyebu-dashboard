@@ -51,10 +51,20 @@
   }
 
   /* ---------- 자산 구분 · 시리즈 ---------- */
-  function groupKeys() {
-    var A = D().assets, ser = (A.monthly && A.monthly.series) || {}, ks = Object.keys(ser), out = [];
+  function groupKeys(from) {
+    var A = D().assets, ser = from || (A.monthly && A.monthly.series) || {}, ks = Object.keys(ser), out = [];
     for (var i = 0; i < ks.length; i++) { if (ks[i] === '총자산') break; if (SKIP.indexOf(ks[i]) < 0) out.push(ks[i]); }
     return out.filter(function (k) { return (ser[k] || []).some(function (v) { return v; }); });
+  }
+  // 최근 12개월 월말 값. 첫 달과 1월에는 연도를 붙여요
+  function trend12(A) {
+    var t = A.trend, ds = (t && t.dates) || [];
+    if (ds.length < 2) return null;
+    var ym = function (d) { return d.slice(0, 4) + '년 ' + Number(d.slice(5, 7)) + '월'; };
+    return {
+      series: t.series, range: ym(ds[0]) + ' ~ ' + ym(ds[ds.length - 1]),
+      labels: ds.map(function (d, i) { return i === 0 || d.slice(5, 7) === '01' ? ym(d).slice(2) : Number(d.slice(5, 7)) + '월'; })
+    };
   }
   function gcol(k, i) { return GROUP_COL[k] || GCOL[i % GCOL.length]; }
   function lastIdx(arr) { var li = -1; (arr || []).forEach(function (v, i) { if (v != null) li = i; }); return li; }
@@ -203,17 +213,18 @@
       kpi(y + '년 저축률', Ys.income ? pct1(save / Ys.income) : '-', '수입 ' + man(Ys.income) + ' 중 저축·투자 ' + man(save)) +
       kpi('투자·연금 평가 손익', iv.gain != null ? sgn(iv.gain) : '-', iv.principal ? '원금 ' + man(iv.principal) + ' · 수익률 ' + (iv.rate >= 0 ? '+' : '') + pct1(H.num(iv.rate)) : '', upc(iv.gain)) + '</div>';
 
-    // 자산 구성 추이
-    var gk = groupKeys(), views = [['all', '전체'], ['noRE', '부동산 제외']];
-    ['투자', '연금'].forEach(function (k) { if (gk.indexOf(k) >= 0) views.push([k, k + '만']); });
+    // 자산 구성 추이: 작년 달까지 이어서 최근 12개월 (옛 스크립트면 조회 연도만)
+    var gk = groupKeys(), T12 = trend12(A), cs = T12 ? T12.series : ser, cl = T12 ? T12.labels : mo.labels, ck = T12 ? groupKeys(cs) : gk, views = [['all', '전체'], ['noRE', '부동산 제외']];
+    ['투자', '연금'].forEach(function (k) { if (ck.indexOf(k) >= 0) views.push([k, k + '만']); });
     if (!views.some(function (v) { return v[0] === P.aview; })) P.aview = 'noRE';
-    var sel = P.aview === 'all' ? gk : P.aview === 'noRE' ? gk.filter(function (k) { return k !== '부동산'; }) : [P.aview];
-    var layers = sel.slice().sort(function (a, b) { return (b === '부동산') - (a === '부동산'); }).map(function (k) { return { name: k, color: gcol(k, gk.indexOf(k)), vals: ser[k] || [] }; });
-    var debtS = ser['부채'] || [];
+    var sel = P.aview === 'all' ? ck : P.aview === 'noRE' ? ck.filter(function (k) { return k !== '부동산'; }) : [P.aview];
+    var layers = sel.slice().sort(function (a, b) { return (b === '부동산') - (a === '부동산'); }).map(function (k) { return { name: k, color: gcol(k, ck.indexOf(k)), vals: cs[k] || [] }; });
+    var debtS = ser['부채'] || [], cDebt = cs['부채'] || [];
     var lineName = P.aview === 'all' ? '순자산' : P.aview === 'noRE' ? '부동산 뺀 순자산' : '';
-    var lineVals = lineName ? mo.labels.map(function (l, i) { var t = 0, has = false; sel.forEach(function (k) { var v = (ser[k] || [])[i]; if (v != null) { has = true; t += v; } }); return has ? t - (debtS[i] || 0) : null; }) : null;
+    var lineVals = lineName ? cl.map(function (l, i) { var t = 0, has = false; sel.forEach(function (k) { var v = (cs[k] || [])[i]; if (v != null) { has = true; t += v; } }); return has ? t - (cDebt[i] || 0) : null; }) : null;
     var chart = '<div class="chips">' + views.map(function (v) { return chip('pcav', v[0], v[1], P.aview === v[0], ' class="chip sm"'); }).join('') + '</div>' +
-      stackChart(mo.labels, layers, lineVals, lineName) +
+      stackChart(cl, layers, lineVals, lineName) +
+      (!T12 && li < 1 ? '<p class="note">' + (A.trendError ? '최근 12개월을 계산하지 못했어요 (' + esc(A.trendError) + ')' : '대시보드 스크립트를 새 버전으로 바꾸면 작년 달까지 이어서 나와요.') + '</p>' : '') +
       '<div class="legend">' + layers.slice().reverse().map(function (L) { return '<span><i class="sw" style="background:' + L.color + '"></i>' + esc(L.name) + '</span>'; }).join('') +
       (lineName ? '<span><i class="sw" style="background:' + INK + ';height:2px;vertical-align:3px;width:12px"></i>' + esc(lineName) + ' (부채 뺀 값)</span>' : '') + '</div>';
 
@@ -240,7 +251,7 @@
     }).join('') + '<a class="muted" href="#flow" style="text-decoration:none">소비 분석에서 월별로 보기 ›</a>';
 
     return header('한눈에', '', yearSelect()) + kpis +
-      '<div class="pc-grid g21">' + card(h2('자산 구성 추이', esc(mo.labels[0] || '') + ' ~ ' + esc(mo.labels[li] || '') + ' · 그래프를 짚으면 그달 값') + chart) + card(h2('자산 구성', esc(mo.labels[li] || '') + ' 기준') + comp) + '</div>' +
+      '<div class="pc-grid g21">' + card(h2('자산 구성 추이', esc(T12 ? T12.range : (mo.labels[0] || '') + ' ~ ' + (mo.labels[li] || '')) + ' · 그래프를 짚으면 그달 값') + chart) + card(h2('자산 구성', esc(mo.labels[li] || '') + ' 기준') + comp) + '</div>' +
       '<div class="pc-grid g21">' + card(h2('월별 수입 · 지출 · 저축', y + '년') + bars) + card(todoCard(), 'tight') + '</div>' +
       '<div class="pc-grid g111">' + card(catHtml) + card(investCard()) + card(duesCard(), 'tight') + '</div>';
   }
