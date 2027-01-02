@@ -316,7 +316,7 @@
 
   /* ---------- 화면: 왼쪽 메뉴 ---------- */
   var MENU = [
-    ['home', '대시보드'], ['close', '월 마감'], ['upload', '가계부 올리기'], ['history', '올리기 기록'],
+    ['home', '대시보드'], ['close', '월 마감'], ['history', '올리기 기록'],
     ['ledger', '가계부 내역'], ['vals', '월말 평가액'], ['settle', '정산'], ['fixed', '고정 내역'], ['accounts', '계좌·자산'], ['cats', '분류·예산·결제수단'], ['plans', '회비·부채·원금'],
     ['admin', '설정']
   ];
@@ -326,7 +326,7 @@
     var adm = isAdmin();
     var items = MENU.filter(function (m) { return adm || m[0] === 'home'; }).map(function (m) {
       if (!m[0]) return '<div class="side-item off" aria-disabled="true"><span>' + esc(m[1]) + '</span><span class="badge">' + esc(m[2]) + '</span></div>';
-      var cur = m[0] === 'home' ? inDash : m[0] === route;
+      var cur = m[0] === 'home' ? inDash : m[0] === route || (m[0] === 'close' && route === 'upload');   // 올리기 화면은 메뉴 없이 월 마감과 대시보드에서 열림
       var sub = m[0] === 'home' && inDash ? '<div class="side-sub">' + DASH.map(function (d) {
         return '<a href="#' + d[0] + '"' + (d[0] === route ? ' aria-current="page"' : '') + '>' + esc(d[1]) + '</a>';
       }).join('') + '</div>' : '';
