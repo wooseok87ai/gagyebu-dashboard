@@ -228,6 +228,9 @@ body.pc #app{will-change:auto;transform:none}
 .todo div span{font-size:12px;color:#4B5563}
 .todo a{flex:none;font-size:12px;color:#2563EB;text-decoration:none;align-self:center}
 .due{display:flex;flex-direction:column;gap:4px;padding:8px 0;border-top:1px solid #F0F1F3;font-size:13.5px}
+.due>.row>b{white-space:nowrap}
+.sav-term{flex-wrap:wrap;gap:0 8px}
+.savs .due:first-child{border-top:0}
 .pc-people{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .pc-people .person b{font-size:16px}
 main.wide .lc .tip{white-space:normal;max-width:360px}
@@ -320,3 +323,33 @@ main.wide .lc .tip{flex-direction:column;align-items:flex-start;gap:2px}
 .dues-int .field{width:200px}
 .dues-int .field input{height:40px;width:100%}
 .dues-int .line{display:flex;justify-content:space-between;gap:12px;max-width:420px;font-size:13px}
+
+/* 월 예산 */
+.track.bud{display:block;height:8px;border-radius:4px;background:#EEF0F3;overflow:hidden}
+.track.bud i{display:block;height:100%;background:#EA7A2C;border-radius:4px}
+.track.bud.over i{background:#D92D20}
+.bud-big{font-size:24px}
+.budrow{display:flex;flex-direction:column;gap:5px;padding:9px 0;font-size:13px}
+.budrow+.budrow{border-top:1px solid #F0F1F3}
+.budmore{min-height:40px;display:flex;align-items:center;justify-content:center;font-size:12px;color:#4B5563}
+.budgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:4px 28px}
+.budgrid .budrow+.budrow{border-top:0}
+.btnlink{display:inline-flex;align-items:center;text-decoration:none}
+
+/* 월 마감 */
+.csteps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;list-style:none;margin:0;padding:0}
+.csteps button{width:100%;height:100%;display:flex;align-items:center;gap:12px;text-align:left;background:#FFFFFF;border:1px solid transparent;border-radius:14px;padding:14px 16px;font:inherit;color:#1F2328;cursor:pointer}
+.csteps button[aria-current]{border-color:#1F2328}
+.csteps .num{width:28px;height:28px;flex:none;border-radius:14px;background:#F0F1F3;color:#4B5563;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700}
+.csteps .done .num{background:#DCFCE7;color:#16A34A}
+.csteps .part .num{background:#FEF3C7;color:#92400E}
+.csteps .tx{display:flex;flex-direction:column;gap:2px;min-width:0}
+.csteps b{font-size:14px}
+.csteps small{font-size:12px;color:#4B5563}
+.csteps .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.cnote{display:flex;flex-direction:column;gap:12px}
+.cnote:empty{display:none}
+.cnext{display:flex;justify-content:space-between;align-items:center;gap:16px;background:#ECFDF3;border-radius:12px;padding:10px 12px 10px 16px;font-size:13px;color:#166534;min-height:58px}
+.cnext.part{background:#FFFBEB;color:#7C4A03}
+.cnext .btn{flex:none}
+a.btn.sm{display:inline-flex;align-items:center;text-decoration:none}

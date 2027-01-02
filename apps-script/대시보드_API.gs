@@ -77,7 +77,8 @@ function dashBuild_() {
     debts: dashDebts_(ss),
     dues: dashDues_(ss),
     settle: settle,
-    fixed: dashFixed_(ss)
+    fixed: dashFixed_(ss),
+    budgets: dashBudgets_(ss)
   };
 }
 
@@ -456,10 +457,12 @@ function dashInvest_(ss) {
 function dashSavings_(ss) {
   var sh = dashSheet_(ss, DASH_SHEETS.saving);
   var v = sh.getRange(1, 1, Math.min(sh.getLastRow(), 60), 16).getValues();
+  var tz = ss.getSpreadsheetTimeZone();
   var hr = dashFindRow_(v, '계좌명');
   if (hr < 0) return [];
-  return dashReadTable_(v, hr, { name: 1, kind: 2, owner: 3, rate: 5, balance: 10, target: 12 }).map(function (r) {
-    return { name: String(r.name).trim(), kind: String(r.kind).trim(), owner: String(r.owner).trim(), balance: dashNum_(r.balance), target: dashNum_(r.target), rate: typeof r.rate === 'number' ? r.rate : null };
+  return dashReadTable_(v, hr, { name: 1, kind: 2, owner: 3, rate: 5, from: 6, to: 7, monthly: 9, balance: 10, target: 12 }).map(function (r) {
+    return { name: String(r.name).trim(), kind: String(r.kind).trim(), owner: String(r.owner).trim(), balance: dashNum_(r.balance), target: dashNum_(r.target), rate: typeof r.rate === 'number' ? r.rate : null,
+      from: dashStr_(r.from, tz), to: dashStr_(r.to, tz), monthly: dashNum_(r.monthly) };
   });
 }
 
@@ -537,6 +540,23 @@ function dashSettle_(ss) {
   return out;
 }
 
+
+/* ---------- 분류별 월 예산: 설정 탭 지출 분류 표의 '월 예산' 줄 (바로 윗줄이 대분류 이름) ---------- */
+
+function dashBudgets_(ss) {
+  try {
+    var sh = dashSheet_(ss, DASH_SHEETS.settings);
+    var v = sh.getRange(1, 1, Math.min(sh.getLastRow(), 300), 17).getValues();
+    var r = dashFindRow_(v, '월 예산');
+    if (r < 1) return null;
+    var out = [];
+    for (var c = 2; c < 17; c++) {
+      var name = String(v[r - 1][c]).trim();
+      if (name) out.push({ name: name, budget: dashNum_(v[r][c]) });
+    }
+    return out;
+  } catch (e) { return null; }
+}
 
 /* ---------- 고정 내역: 다음에 들어갈 예정인 건수 (PC '이번 달 할 일') ---------- */
 

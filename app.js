@@ -275,6 +275,7 @@
       '<div class="row muted divider" style="flex-wrap:wrap"><span>월평균 수입 ' + man(Y.n ? Y.income / Y.n : 0) + ' · 지출 ' + man(Y.n ? Y.expense / Y.n : 0) + '</span>' +
       (yoy != null ? '<span class="' + (yoy > 0 ? 'up' : yoy < 0 ? 'down' : '') + '">지출 작년 같은 기간보다 ' + manSigned(yoy) + '</span>' : '') + '</div></section>' +
 
+      budHomeCard(ym) +
       (ins.length ? '<section class="card"><h2>' + Number(ym.slice(5)) + '월에 눈에 띄는 것</h2>' + ins.map(function (x) { return '<div class="insight"><span class="dot" style="background:' + x[0] + '"></span><span>' + x[1] + '</span></div>'; }).join('') + '</section>' : '') +
       catCard;
   }
@@ -285,6 +286,44 @@
   // '그 밖' 줄: 누르면 안에 든 대분류를 펼치고 접음
   function otherToggle(key, html) {
     return '<button class="other-tog" data-act="other" data-k="' + key + '" aria-expanded="' + !!state.openOther[key] + '">' + html + '</button>';
+  }
+
+  /* ---------- 월 예산 (시트 설정 탭의 분류별 월 예산. 모든 달에 같은 예산) ---------- */
+  // 부부 합산 지출로 계산. 예산이 없거나 옛 스크립트면 null
+  function budgetOf(ym) {
+    var list = (state.data.budgets || []).filter(function (b) { return b.budget > 0; });
+    if (!list.length) return null;
+    var m = monthData(ym) || {}, e = m.expenseByCat || {}, B = { rows: [], total: 0, used: m.expense || 0, other: m.expense || 0, asOf: '' };
+    list.forEach(function (b) { var u = e[b.name] || 0; B.total += b.budget; B.other -= u; B.rows.push({ name: b.name, budget: b.budget, used: u, left: b.budget - u }); });
+    B.left = B.total - B.used;
+    B.rows.sort(function (a, b) { return b.used / b.budget - a.used / a.budget; });
+    B.over = B.rows.filter(function (r) { return r.left < 0; });
+    var last = state.data.ledger.lastDate || '';
+    if (last.slice(0, 7) === ym) B.asOf = Number(last.slice(5, 7)) + '월 ' + Number(last.slice(8)) + '일까지 기록 기준';
+    return B;
+  }
+  function budLeft(n) { return n < 0 ? '<b class="up">' + man(-n) + ' 넘음</b>' : '<b>' + man(n) + ' 남음</b>'; }
+  function budBar(used, budget) { return '<span class="track bud' + (used > budget ? ' over' : '') + '" aria-hidden="true"><i style="width:' + pct(Math.max(0, Math.min(1, used / budget)), 1) + '"></i></span>'; }
+  function budTotal(B) {
+    return '<div class="big bud-big">' + budLeft(B.left) + '</div>' + budBar(B.used, B.total) +
+      '<div class="row muted"><span>예산 ' + man(B.total) + ' 중 ' + man(B.used) + ' 씀 (' + pct(B.used / B.total) + ')</span><span>' + esc(B.asOf) + '</span></div>';
+  }
+  function budRow(r) {
+    return '<div class="budrow"><div class="row"><span>' + esc(r.name) + '</span>' + budLeft(r.left) + '</div>' + budBar(r.used, r.budget) + '<div class="tiny">' + man(r.budget) + ' 중 ' + man(r.used) + '</div></div>';
+  }
+  function budOther(B) { return B.other > 0 ? '<div class="note">예산을 정하지 않은 분류에서 쓴 ' + man(B.other) + '도 쓴 돈에 들어 있어요.</div>' : ''; }
+  // 휴대폰 홈: 한 달 전체와 넘은 분류만
+  function budHomeCard(ym) {
+    var B = budgetOf(ym); if (!B) return '';
+    return '<section class="card"><div class="row"><h2>' + Number(ym.slice(5)) + '월 예산</h2><a href="#flow" class="muted" style="text-decoration:none">분류별로 보기 ›</a></div>' + budTotal(B) +
+      (B.over.length ? '<div class="note">넘은 분류: ' + B.over.map(function (r) { return esc(r.name) + ' <b class="up">' + man(-r.left) + '</b>'; }).join(' · ') + '</div>' : '') + '</section>';
+  }
+  // 휴대폰 수입·소비: 많이 쓴 순서로 5개, 나머지는 펼쳐 보기
+  function budFlowCard(ym) {
+    var B = budgetOf(ym); if (!B) return '';
+    var n = Math.max(5, B.over.length), rest = B.rows.slice(n), open = state.openOther.budget;
+    return '<section class="card"><div class="row"><h2>' + Number(ym.slice(5)) + '월 예산</h2><span class="muted">두 사람 합계</span></div>' + budTotal(B) +
+      '<div>' + B.rows.slice(0, n).map(budRow).join('') + (rest.length ? (open ? rest.map(budRow).join('') : '') + otherToggle('budget', '<div class="budmore">' + (open ? '접기 ▴' : '나머지 ' + rest.length + '개 보기 ▾') + '</div>') : '') + '</div>' + budOther(B) + '</section>';
   }
   function stat(label, v, cls, small) { return '<div class="stat"><div class="label">' + esc(label) + '</div><div class="v ' + (small ? 'sm ' : '') + cls + '">' + v + '</div></div>'; }
 
@@ -343,6 +382,7 @@
       '<section class="card"><div class="row"><h2>' + Number(ym.slice(5)) + '월 수입</h2><span class="inc" style="font-size:15px;font-weight:700">' + won(mi) + '</span></div>' +
       (incCats.length ? '<div class="muted">항목별</div>' + incBlock + whoSplit : '<p class="note">이 달 수입 기록이 없어요.</p>') + '</section>' +
 
+      budFlowCard(ym) +
       '<section class="card" style="gap:8px"><div class="row"><h2>' + Number(ym.slice(5)) + '월 지출</h2><span class="exp" style="font-size:15px;font-weight:700">' + won(me) + '</span></div>' +
       (expCats.length ? '<div class="bar" style="height:12px;margin:4px 0" aria-hidden="true">' + stack + '</div>' + rows : '<p class="note">이 달 지출 기록이 없어요.</p>') +
       (pm ? '<div class="row muted divider"><span>지난달 ' + man(pick(pm, 'expense')) + '</span><span>' + (me - pick(pm, 'expense') >= 0 ? '+' : '−') + man(Math.abs(me - pick(pm, 'expense'))) + '</span></div>' : '') +
@@ -394,7 +434,7 @@
       groups.map(function (g, i) { return '<div class="catrow" style="grid-template-columns:12px 1fr 44px auto"><span class="sq" style="background:' + gc(g, i) + '"></span><span>' + esc(g.name) + '</span><span class="pct">' + pct(g.now / (total || 1)) + '</span><span class="amt">' + man(g.now) + '</span></div>'; }).join('');
     var debtTotal = kpi['부채'] ? kpi['부채'].value : (d.debts ? d.debts.total : 0);
 
-    var sav = (d.savings || []).map(function (a) { return item(a.name, [a.owner, a.kind, a.rate ? '금리 ' + pct(a.rate, 2) : ''].filter(Boolean).join(' · '), won(a.balance)); }).join('');
+    var sav = (d.savings || []).map(savingItem).join('');
     var inv = (d.invest.accounts || []).map(function (a) { return item(a.name, [a.owner, a.rate != null ? '수익률 ' + (a.rate >= 0 ? '+' : '') + pct(a.rate, 1) : '', a.asOf ? a.asOf.slice(5).replace('-', '/') + ' 평가' : ''].filter(Boolean).join(' · '), won(a.value)); }).join('');
     var ik = d.invest.kpi || {};
     var debts = (d.debts.items || []).map(function (x) { return item(x.name, [x.owner, x.kind].filter(Boolean).join(' · '), won(x.balance != null ? x.balance : x.principal)); }).join('');
@@ -408,7 +448,7 @@
       (ik.value ? '<section class="card" style="gap:8px"><div class="row" style="align-items:center"><h2>투자·연금</h2><a class="folio-link" href="' + FOLIO + '">폴리오에서 보기</a></div>' +
         '<div class="row"><b>' + won(ik.value) + '</b><span class="' + (ik.gain < 0 ? 'down' : 'up') + '">' + manSigned(ik.gain) + (typeof ik.rate === 'number' ? ' (' + pct(ik.rate, 1) + ')' : '') + '</span></div>' +
         (inv ? '<div class="divider"><div class="list">' + inv + '</div></div>' : '') + '</section>' : '') +
-      (sav ? '<section class="card" style="gap:0"><h2 style="margin-bottom:4px">예·적금</h2><div class="list">' + sav + '</div></section>' : '') +
+      (sav ? '<section class="card" style="gap:0"><h2 style="margin-bottom:4px">예·적금</h2><div class="savs">' + sav + '</div></section>' : '') +
       (debts ? '<section class="card" style="gap:0"><div class="row" style="margin-bottom:4px"><h2>부채</h2><span class="muted">' + man(debtTotal) + '</span></div><div class="list">' + debts + '</div></section>' : '');
   }
   // 자산 탭: 자산 구분별로 켜고 끄는 칩 (시트 '월별 자산 성장'의 구분 줄을 그대로 씀)
@@ -469,6 +509,17 @@
   }
   function setWsel(a) { state.wsel = a; save(LS_WSEL, a); render(); }
 
+  // 예·적금 한 줄 (폰·PC 같이 씀): 잔액, 목표까지 몇 %, 시작 ~ 만기, 월 납입액
+  function savingItem(x) {
+    var ymd = function (s) { return /^\d{4}-\d{2}-\d{2}$/.test(s || '') ? s.replace(/-/g, '.') : ''; };
+    var p = x.target > 0 ? pct(Math.max(0, Math.min(1, x.balance / x.target))) : '';
+    var from = ymd(x.from), to = ymd(x.to);
+    var term = from && to ? from + ' ~ ' + to : from ? from + ' 시작' : to ? to + ' 만기' : '';
+    var sub = [x.owner, x.kind, x.rate ? '금리 ' + pct(x.rate, 2) : ''].filter(Boolean).join(' · ');
+    return '<div class="due"><div class="row"><span>' + esc(x.name) + ' <span class="tiny">' + esc(sub) + '</span></span><b>' + man(x.balance) + '</b></div>' +
+      (p ? '<div class="progress"><span style="width:' + p + '"></span></div><div class="tiny">목표 ' + man(x.target) + '까지 ' + p + '</div>' : '') +
+      (term || x.monthly > 0 ? '<div class="row tiny sav-term"><span>' + term + '</span>' + (x.monthly > 0 ? '<span>월 ' + won(x.monthly) + '원 납입</span>' : '') + '</div>' : '') + '</div>';
+  }
   function item(name, sub, amt) {
     return '<div class="item"><div class="name"><div>' + esc(name) + '</div>' + (sub ? '<div class="s">' + esc(sub) + '</div>' : '') + '</div><span class="amt">' + amt + '</span></div>';
   }
@@ -814,8 +865,8 @@
     history.replaceState(null, '', location.pathname + '#home');
   })();
 
-  if (window.PC) PC.init({ FOLIO: FOLIO, dueName: dueName, state: state, esc: esc, man: man, josa: josa, ymLabel: ymLabel, render: render, copyAmt: copyAmt, settleText: settleText, num: function (v) { return typeof v === 'number' ? v : Number(String(v || 0).replace(/[^0-9.-]/g, '')) || 0; }, isAdmin: function () { return !!(window.Admin && Admin.isAdmin()); } });
-  if (window.Admin) Admin.init({ conf: function () { return state.conf; }, render: render, refresh: refresh, esc: esc, closeSetup: function () { setupOpen = false; } });
+  if (window.PC) PC.init({ bud: { of: budgetOf, total: budTotal, row: budRow, other: budOther, left: budLeft }, FOLIO: FOLIO, dueName: dueName, savingItem: savingItem, state: state, esc: esc, man: man, josa: josa, ymLabel: ymLabel, render: render, copyAmt: copyAmt, settleText: settleText, num: function (v) { return typeof v === 'number' ? v : Number(String(v || 0).replace(/[^0-9.-]/g, '')) || 0; }, isAdmin: function () { return !!(window.Admin && Admin.isAdmin()); } });
+  if (window.Admin) Admin.init({ conf: function () { return state.conf; }, data: function () { return state.data; }, render: render, refresh: refresh, esc: esc, closeSetup: function () { setupOpen = false; } });
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(function () {});
   render();
   if (state.conf) refresh(false);
