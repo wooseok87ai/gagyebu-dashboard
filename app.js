@@ -132,7 +132,8 @@
         '<text x="' + W + '" y="' + (Y(gv) + 3).toFixed(1) + '" text-anchor="end" font-size="9" fill="#6B7280">' + esc(opts.axis ? opts.axis(gv) : man(gv)) + '</text>';
     }
     var lab = labels.map(function (l, i) {
-      if (labels.length > 8 && i % 2 && i !== labels.length - 1) return '';
+      if (opts.axisLabels) { l = opts.axisLabels[i]; if (!l) return ''; }
+      else if (labels.length > 8 && i % 2 && i !== labels.length - 1) return '';
       var anc = i === 0 ? 'start' : 'middle';
       return '<text x="' + (i === 0 ? 0 : X(i)).toFixed(1) + '" y="' + (H + 14) + '" text-anchor="' + anc + '" font-size="10" fill="#4B5563">' + esc(l) + '</text>';
     }).join('');
@@ -174,13 +175,30 @@
       '<line x1="0" x2="' + (W - padR + 2) + '" y1="' + H + '" y2="' + H + '" stroke="#D1D5DB"/></svg></div>';
   }
 
+  // 월별 자산: 작년 달까지 이어서 최근 12개월 월말 (옛 스크립트면 조회 연도만)
+  function wealthMonths(A) {
+    var t = A.trend, ds = (t && t.dates) || [], n = ds.length;
+    if (n < 2) return A.monthly ? { series: A.monthly.series, labels: A.monthly.labels, base: 0 } : { series: {}, labels: [], base: 0 };
+    var mon = function (d) { return Number(d.slice(5, 7)) + '월'; }, yy = function (d) { return d.slice(2, 4) + '년 '; }, seen = '';
+    return {
+      series: t.series, recent: true,
+      labels: ds.map(function (d) { return yy(d) + mon(d); }),
+      // 축 글자는 마지막 달부터 한 달씩 걸러 적고, 해가 바뀌는 첫 글자에만 연도를 붙임
+      axisLabels: ds.map(function (d, i) {
+        if (n > 6 && (n - 1 - i) % 2) return '';
+        var y = d.slice(0, 4), s = (y !== seen ? yy(d) : '') + mon(d); seen = y; return s;
+      }),
+      base: ds.indexOf((Number(state.data.year) - 1) + '-12-31')   // 전년말 자리 (없으면 -1)
+    };
+  }
+
   /* ---------- 홈 ---------- */
   function viewHome() {
     var d = state.data, A = d.assets, kpi = A.kpi || {};
     var net = kpi['순자산'] ? kpi['순자산'].value : 0;
-    var series = A.monthly ? A.monthly.series : {};
+    var WM = wealthMonths(A), series = WM.series;
     var nwSeries = series['순자산'] || [];
-    var nwLabels = A.monthly ? A.monthly.labels : [];
+    var nwLabels = WM.labels;
     var lastIdx = -1; nwSeries.forEach(function (v, i) { if (v != null && v !== 0) lastIdx = i; });
     var momArr = series['순자산 전월 대비'] || [];
     var mom = lastIdx >= 0 && momArr[lastIdx] != null && momArr[lastIdx] !== 0 ? momArr[lastIdx] : null;
@@ -243,9 +261,9 @@
 
     return top('뿡이네 한눈에') +
       '<section class="card"><div class="row"><span class="label">순자산</span>' +
-      (mom != null ? '<span class="muted ' + (mom >= 0 ? 'up' : 'down') + '" style="font-weight:500">' + (A.monthly ? esc(nwLabels[lastIdx]) + ' ' : '') + '전월보다 ' + manSigned(mom) + '</span>' : '') + '</div>' +
+      (mom != null ? '<span class="muted ' + (mom >= 0 ? 'up' : 'down') + '" style="font-weight:500">' + (nwLabels[lastIdx] ? esc(nwLabels[lastIdx]) + ' ' : '') + '전월보다 ' + manSigned(mom) + '</span>' : '') + '</div>' +
       '<div class="big">' + man(net, true) + '</div>' +
-      lineChart(nwSeries, nwLabels, { h: 70, aria: '올해 월말 순자산 추이', axis: function () { return ''; } }) +
+      lineChart(nwSeries, nwLabels, { h: 70, aria: (WM.recent ? '최근 12개월' : '올해') + ' 월말 순자산 추이', axisLabels: WM.axisLabels, axis: function () { return ''; } }) +
       '<a href="#wealth" class="muted" style="text-decoration:none">총자산 ' + man(kpi['총자산'] ? kpi['총자산'].value : 0) + ' · 부채 ' + man(kpi['부채'] ? kpi['부채'].value : 0) + ' ›</a></section>' +
 
       '<section class="card"><div class="row"><h2>' + esc(yLabel) + ' 수입·지출</h2><a href="#flow" class="muted" style="text-decoration:none">자세히 ›</a></div>' +
@@ -348,17 +366,17 @@
       }
       chipsHtml = WY.chips || (why ? '<div class="note">' + esc(why) + '</div>' : '');
     } else {
-      var W = wealthSel(A.monthly && A.monthly.series);
-      var s = W.series;
+      var M = wealthMonths(A), W = wealthSel(M.series);
+      var s = W.series, span = M.recent ? '최근 12개월' : d.year + '년';
+      chart = lineChart(s, M.labels, { aria: span + ' 월말 ' + W.title + ' 추이', axisLabels: M.axisLabels });
       if (W.all) {
-        chart = lineChart(s, A.monthly ? A.monthly.labels : [], { aria: d.year + '년 월말 순자산 추이' });
         if (kpi['순자산'] && kpi['순자산'].note) sub = kpi['순자산'].note;
       } else {
-        chart = lineChart(s, A.monthly.labels, { aria: d.year + '년 월말 ' + W.title + ' 추이' });
         var li = -1; s.forEach(function (v, i) { if (v != null) li = i; });
         if (li >= 0) {
           net = s[li];
-          if (s[0] != null && li > 0) sub = '전년말 대비 ' + manSigned(s[li] - s[0]) + (s[0] ? ' (' + pct((s[li] - s[0]) / Math.abs(s[0]), 1) + ')' : '');
+          var b0 = M.base >= 0 ? s[M.base] : null;
+          if (b0 != null && li > M.base) sub = '전년말 대비 ' + manSigned(s[li] - b0) + (b0 ? ' (' + pct((s[li] - b0) / Math.abs(b0), 1) + ')' : '');
         }
       }
       netLabel = W.title; chipsHtml = W.chips;
