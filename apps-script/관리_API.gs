@@ -8,6 +8,7 @@
  *   설정 화면에서 조회 연도를 바꾸면 '설정' 조회 연도 칸에 쓰고 '정산' E4(직접 지정)를 비워요. 수식 칸은 건드리지 않아요.
  *   정산·회비 화면에서 회비 통장 총액을 적으면 늘어난 이자를 '가계부 기록'에 수입 한 줄로 넣어요.
  *   분류·결제수단 화면에서는 '설정' 분류 표·결제수단 표와 '앱 가져오기' 변환 규칙(AD:AG, AQ:AS)에 써요.
+ *   예산 탭에서는 '설정' 지출 분류 표의 월 예산 줄(86행)에 써요.
  *   지출 대분류 칸이 모자라면 목록·드롭다운·연간 보고서 줄·예산 합계 수식도 함께 한 칸 늘려요.
  *   회비·부채·원금 화면에서는 '회비 관리' B:F, '부채 관리' B:M, '투자금 관리' B·E 의 입력 칸(9~23행)에만 써요.
  * - 바꾼 뒤에는 배포 > 배포 관리 > 수정 > 새 버전으로 다시 배포해 주세요.
@@ -53,6 +54,7 @@ function doPost(e) {
       case 'yearSave': res = admYearSave_(ss, body); break;
       case 'cats': res = admCats_(ss); break;
       case 'catSave': res = admCatSave_(ss, body); break;
+      case 'budgetSave': res = admBudgetSave_(ss, body); break;
       case 'paySave': res = admPaySave_(ss, body); break;
       case 'mapSave': res = admMapSave_(ss, body); break;
       case 'payMapSave': res = admPayMapSave_(ss, body); break;
@@ -1299,6 +1301,22 @@ function admCatSave_(ss, o) {
     return admCatsDone_(ss, '분류', '분류 지움: ' + (sub ? cat.name + ' › ' : '') + it.name);
   }
   return { ok: false, error: '모르는 요청이에요' };
+}
+// 월 예산: 여러 분류를 한 번에. 하나라도 시트와 어긋나면 아무것도 쓰지 않음
+function admBudgetSave_(ss, o) {
+  var D = ADM_CAT['지출'], list = admCats_(ss).cats['지출'].list, todo = [];
+  var items = Array.isArray(o.items) ? o.items : [];
+  if (!items.length) return { ok: false, error: '바뀐 예산이 없어요' };
+  for (var i = 0; i < items.length; i++) {
+    var x = items[i], cat = list.filter(function (c) { return c.col === Number(x.col) && c.name === String(x.cat); })[0];
+    if (!cat || cat.budget !== admNum_(x.was)) return ADM_MOVED;
+    var b = admNum_(x.budget);
+    if ((b == null && x.budget !== '' && x.budget != null) || (b != null && !(b >= 0 && b <= 1e9))) return { ok: false, error: cat.name + ' 예산은 0원부터 10억 원까지 숫자로 적어 주세요' };
+    todo.push({ cat: cat, b: b ? Math.round(b) : '' });   // 0원 = 예산 없음
+  }
+  var st = ss.getSheetByName('설정'), won = function (n) { return n ? Math.round(n).toLocaleString() + '원' : '없음'; };
+  todo.forEach(function (t) { st.getRange(D.BUDGET, t.cat.col).setValue(t.b); });
+  return admCatsDone_(ss, '예산', '월 예산 고침: ' + todo.map(function (t) { return t.cat.name + ' ' + won(t.cat.budget) + ' → ' + won(t.b); }).join(', '));
 }
 // 지출 대분류가 들어갈 칸(col)이 시트 곳곳에 이어져 있는지 보고, 없는 것만 만듦
 function admCatWiden_(ss, col) {
