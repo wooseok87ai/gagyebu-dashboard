@@ -311,7 +311,7 @@
   /* ---------- 화면: 왼쪽 메뉴 ---------- */
   var MENU = [
     ['home', '대시보드'], ['close', '월 마감'], ['upload', '가계부 올리기'], ['history', '올리기 기록'],
-    ['ledger', '가계부 내역'], ['vals', '월말 평가액'], ['settle', '정산'], ['fixed', '고정 내역'], ['accounts', '계좌·자산'], ['cats', '분류·결제수단'],
+    ['ledger', '가계부 내역'], ['vals', '월말 평가액'], ['settle', '정산'], ['fixed', '고정 내역'], ['accounts', '계좌·자산'], ['cats', '분류·예산·결제수단'],
     ['admin', '설정']
   ];
   var DASH = [['home', '한눈에'], ['flow', '소비 분석'], ['wealth', '자산·투자'], ['split', '정산·회비']];
@@ -1318,7 +1318,7 @@
 
   /* ======================= 4단계: 분류 · 결제수단 · 앱 카테고리 연결 ======================= */
   // form.what = addCat 대분류 추가, addSub 소분류 추가, cat·sub 이름 고치기, pay 결제수단, map 카테고리 연결, pmap 지불 방식 연결
-  var K = { data: null, busy: '', err: '', msg: '', tab: 'cat', t: '지출', form: null, formErr: '', ask: '', delAsk: false };
+  var K = { data: null, busy: '', err: '', msg: '', tab: 'cat', t: '지출', form: null, formErr: '', ask: '', delAsk: false, edit: {} };   // edit = 고치는 중인 월 예산 { 칸: 적은 글자 }
   function kFind(d, f) {   // 고치는 줄이 시트에 지금 어떻게 있는지
     if (!d || !f) return null;
     var by = function (list) { return list.filter(function (x) { return x.r === f.r; })[0]; };
@@ -1327,7 +1327,8 @@
   }
   function takeCats(d) {
     var f = K.form;
-    K.moved = '';
+    var buds = function (x) { return byKey(x && x.cats['지출'].list, function (c) { return c.col; }, function (c) { return [c.name, c.budget]; }); };
+    if (K.data && Object.keys(K.edit).length) rebase(K, buds(K.data), buds(d)); else K.moved = '';
     if (K.data && f && (f.r || f.col) && JSON.stringify(kFind(K.data, f)) !== JSON.stringify(kFind(d, f))) { K.form = null; K.moved = '고치던 줄이 그사이 시트에서 바뀌어 닫았어요. 새 내용을 보고 다시 고쳐 주세요.'; }
     K.data = d;
   }
@@ -1391,9 +1392,9 @@
   }
   function viewCats() {
     need('cats');
-    var top = head('분류·결제수단', '새 분류나 카드를 추가하고, 가계부 앱의 카테고리가 어느 분류로 들어갈지 정해요.', 0);
+    var top = head('분류·예산·결제수단', '새 분류나 카드를 추가하고, 분류마다 월 예산을 정하고, 가계부 앱의 카테고리가 어느 분류로 들어갈지 정해요.', 0);
     if (!K.data) return top + again(K.loadErr, 'cats');
-    var d = K.data, tabs = [['cat', '분류'], ['pay', '결제수단'], ['map', '앱 연결']], add, body, chip = function (act, k, label, on) { return '<button class="chip" data-adm="' + act + '" data-k="' + k + '" aria-pressed="' + on + '">' + esc(label) + '</button>'; };
+    var d = K.data, tabs = [['cat', '분류'], ['bud', '예산'], ['pay', '결제수단'], ['map', '앱 연결']], add, body, chip = function (act, k, label, on) { return '<button class="chip" data-adm="' + act + '" data-k="' + k + '" aria-pressed="' + on + '">' + esc(label) + '</button>'; };
     var btn = function (what, label, full) { return '<button class="btn sm" data-adm="kopen" data-w="' + what + '"' + (full ? ' disabled' : '') + '>' + label + '</button>'; };
     var edit = function (what, r) { return '<button class="btn ghost sm" data-adm="kopen" data-w="' + what + '" data-k="' + r + '">고치기</button>'; };
     var table = function (cls, heads, rows) { return '<div class="tbl-wrap" style="max-height:none"><table class="tbl ' + cls + '"><thead><tr>' + heads.map(function (h) { return '<th>' + esc(h) + '</th>'; }).join('') + '<th></th></tr></thead><tbody>' + rows + '</tbody></table></div>'; };
@@ -1405,6 +1406,14 @@
           '<div class="chips">' + c.subs.map(function (x) { return '<button class="chip sm" data-adm="kopen" data-w="sub" data-k="' + c.col + '" data-s="' + esc(x.name) + '">' + esc(x.name) + '</button>'; }).join('') +
           (c.subs.length < g.subMax ? '<button class="chip sm addsub" data-adm="kopen" data-w="addSub" data-k="' + c.col + '">+ 소분류</button>' : '') + '</div></section>';
       }).join('') + '</div><p class="note">이름을 누르면 어디에 쓰였는지 보여요. 아직 안 쓴 분류만 이름을 바꾸거나 지울 수 있어요.</p>';
+    } else if (K.tab === 'bud') {
+      var av = bAvg();
+      add = '<span class="muted">모든 달에 같은 예산을 써요. 바꾸면 지난달과 비교할 때도 새 예산으로 계산해요</span>';
+      body = '<div class="tbl-wrap" style="max-height:none;max-width:720px"><table class="tbl"><thead><tr><th>분류</th><th class="num">' + (av.n ? '지난 ' + av.n + '개월 월평균' : '월평균') + '</th><th class="num">월 예산</th></tr></thead><tbody>' +
+        d.cats['지출'].list.map(function (c) {
+          return '<tr><td><b>' + esc(c.name) + '</b></td><td class="num muted">' + (av.n ? comma(av.by[c.name] || 0) : '-') + '</td><td class="num"><input class="cell-in num" data-adm="bin" data-k="' + c.col + '" inputmode="numeric" placeholder="예산 없음" aria-label="' + esc(c.name) + ' 월 예산" value="' + esc(bText(c)) + '"' + (K.busy ? ' disabled' : '') + '></td></tr>';
+        }).join('') + '<tr class="sum"><td>합계</td><td class="num">' + (av.n ? comma(av.total) : '-') + '</td><td class="num" id="bsum" style="padding-right:17px">' + bSum() + '</td></tr></tbody></table></div>' +
+        banner(K.formErr) + '<div class="foot-btns" data-sync="bfoot"><button class="btn ghost sm" data-adm="breset"' + off(K) + '>바꾼 것 취소</button><button class="btn sm" data-adm="bsave"' + off(K) + '>' + (K.busy ? '저장하는 중…' : '예산 저장') + '</button></div>';
     } else if (K.tab === 'pay') {
       add = '<span class="muted">결제수단 ' + d.pays.length + ' / ' + d.payMax + '개</span>' + btn('pay', '+ 새 결제수단', d.pays.length >= d.payMax);
       body = table('', ['이름', '종류', '사용자', '빠져나가는 통장', '카드사/은행', '쓰인 곳'], d.pays.map(function (x) {
@@ -1422,6 +1431,29 @@
     }
     return top + '<div class="chips" role="group" aria-label="보기">' + tabs.map(function (x) { return chip('ktab', x[0], x[1], K.tab === x[0]); }).join('') + '</div>' +
       mark('cats') + banner(K.msg, 'ok') + (K.form ? kForm() : '') + '<div class="adm-bar">' + add + '</div>' + body;
+  }
+  // ---------- 월 예산 ----------
+  function bText(c) { return K.edit[c.col] != null ? K.edit[c.col] : c.budget ? comma(c.budget) : ''; }
+  function bSum() { return comma(K.data.cats['지출'].list.reduce(function (s, c) { return s + (numIn(bText(c)) || 0); }, 0)); }
+  // 예산을 정할 때 참고하는 분류별 월평균: 이번 달은 빼고 기록이 있는 최근 12개월
+  function bAvg() {
+    var d = host.data && host.data(), ms = (d && d.ledger && d.ledger.months) || {}, now = new Date(), ym = now.getFullYear() + '-' + ('0' + (now.getMonth() + 1)).slice(-2);
+    var ks = Object.keys(ms).filter(function (k) { return k < ym; }).sort().slice(-12), R = { n: ks.length, by: {}, total: 0 };
+    ks.forEach(function (k) { var e = ms[k].expenseByCat || {}; R.total += (ms[k].expense || 0) / ks.length; Object.keys(e).forEach(function (c) { R.by[c] = (R.by[c] || 0) + e[c] / ks.length; }); });
+    return R;
+  }
+  function bSave() {
+    if (!ready(K)) return;
+    var items = K.data.cats['지출'].list.filter(function (c) { return K.edit[c.col] != null && (numIn(K.edit[c.col]) || 0) !== (c.budget || 0); })
+      .map(function (c) { return { col: c.col, cat: c.name, was: c.budget, budget: numIn(K.edit[c.col]) }; });
+    K.msg = ''; K.formErr = '';
+    if (!items.length) { K.edit = {}; K.msg = '바뀐 예산이 없어요.'; host.render(); return; }
+    K.busy = '저장'; host.render();
+    api('budgetSave', { items: items }).then(function (d) {
+      K.edit = {}; put('cats', d); K.msg = d.saved.msg; stale([H]); host.refresh(true);
+    }).catch(function (e) {
+      K.formErr = e.message === '모르는 요청이에요' ? '예산을 저장하려면 시트의 관리_API 스크립트를 새 판으로 바꾸고 새 버전으로 배포해 주세요.' : e.message; stale([K]);
+    }).then(function () { K.busy = ''; host.render(); });
   }
   function kOpen(f) {
     K.form = f; K.formErr = ''; K.msg = ''; K.ask = ''; K.delAsk = false; K.moved = ''; host.render(); window.scrollTo(0, 0);
@@ -1451,6 +1483,9 @@
   function click4(a, t) {
     var k = t.getAttribute('data-k'), w = t.getAttribute('data-w'), d = K.data;
     if (a === 'ktab' || a === 'ktype') { K[a === 'ktab' ? 'tab' : 't'] = k; K.form = null; K.msg = ''; K.formErr = ''; K.ask = ''; host.render(); }
+    else if (a === 'bsave') bSave();
+    else if (a === 'breset') { K.edit = {}; K.formErr = ''; K.msg = ''; host.render(); }
+    else if (a === 'kbud') { K.tab = 'bud'; K.form = null; K.msg = ''; K.formErr = ''; }   // '예산 고치기' 링크: 이동은 링크가 함
     else if (a === 'kclose') { K.form = null; K.formErr = ''; K.ask = ''; host.render(); }
     else if (a === 'ksave') kSave(false);
     else if (a === 'kdel') {
@@ -1474,6 +1509,11 @@
     return true;
   }
   function change4(a, t) {
+    if (a === 'bin') {   // 다시 그리지 않음: 적고 바로 저장을 눌러도 버튼이 그대로 있게
+      var bn = numIn(t.value); t.value = K.edit[t.getAttribute('data-k')] = bn ? comma(Math.abs(bn)) : '';
+      var bs = document.getElementById('bsum'); if (bs) bs.textContent = bSum();
+      return true;
+    }
     if (a !== 'kin') return false;
     var f = K.form, k = t.getAttribute('data-f'); if (!f) return true;
     f[k] = t.value;
