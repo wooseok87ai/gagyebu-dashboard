@@ -297,7 +297,7 @@
     return h2('할 일', Number(curYm.slice(5)) + '월 기준') + items.map(function (x) {
       return '<div class="todo"><span class="mark ' + x[0] + '">' + (x[0] === 'warn' ? '!' : x[0] === 'ok' ? '✓' : '·') + '</span><div><b>' + esc(x[1]) + '</b>' + (x[2] ? '<span>' + esc(x[2]) + '</span>' : '') + '</div>' +
         (x[3] ? '<a href="' + x[3][0] + '">' + esc(x[3][1]) + '</a>' : '') + '</div>';
-    }).join('');
+    }).join('') + (admin ? '<p class="note" style="margin:0"><a href="#close">월 마감에서 차례로 하기 ›</a></p>' : '');
   }
   // 월말 평가액으로 본 계좌별 수익률. 종목과 날마다의 수익률은 폴리오에서 본다
   function investCard() {
