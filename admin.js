@@ -883,7 +883,7 @@
     if (!d || (!list.length && !Q.err && d.auto !== false)) return '';
     return banner(Q.err) + (d.auto === false ? '<p class="note">추가저축 입금을 매일 저절로 확인하려면 스크립트 편집기에서 writeDeposits를 한 번 실행해 주세요. 지금은 이 화면을 열 때만 확인해요.</p>' : '') + (list.length ? '<section class="card"><h2>어느 달 저축인가요?</h2><p class="note" style="margin:0">폴리오에 들어온 입금이 정산 금액과 달라서 아직 적지 않았어요.</p>' + list.map(function (x) {
       var v = Q.pick[x.id] || '';
-      return '<div class="adm-bar" style="margin:0"><div><b>' + comma(x.a) + '원</b> <span class="muted">' + esc(md(x.d)) + ' 입금</span></div><div class="row" style="gap:8px;align-items:center;flex-wrap:wrap"><select class="cell-sel" data-adm="dpick" data-k="' + esc(x.id) + '" aria-label="' + esc(md(x.d)) + ' 입금이 어느 달 저축인지"><option value="">골라 주세요</option>' +
+      return '<div class="adm-bar" style="margin:0"><div><b>' + comma(x.a) + '원</b> <span class="muted">' + esc(md(x.d)) + ' 입금</span></div><div class="row" style="gap:8px;align-items:center;flex-wrap:wrap"><select class="cell-sel" style="width:auto;max-width:460px" data-adm="dpick" data-k="' + esc(x.id) + '" aria-label="' + esc(md(x.d)) + ' 입금이 어느 달 저축인지"><option value="">골라 주세요</option>' +
         x.options.map(function (o) { return '<option value="' + esc(o.v) + '"' + (o.v === v ? ' selected' : '') + '>' + esc(o.t) + '</option>'; }).join('') + '</select><button class="btn sm" data-adm="dsave" data-k="' + esc(x.id) + '"' + (!v || !ready(Q) ? ' disabled' : '') + '>' + (Q.busy === x.id ? '저장하는 중…' : '저장') + '</button></div></div>';
     }).join('') + '</section>' : '');
   }
