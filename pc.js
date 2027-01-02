@@ -3,7 +3,7 @@
 (function () {
   'use strict';
   var H = null;   // app.js 도우미: state, esc, man, comma, won, pct, josa, ymLabel, render, isAdmin
-  var P = { year: '', kind: 'expense', aview: 'noRE' };
+  var P = { year: '', kind: 'expense', aview: 'noRE', bm: '' };
   var INK = '#1F2328', SUB = '#4B5563', MUTE = '#6B7280', LINE = '#EEF0F3';
   var GCOL = ['#C99AAF', '#8FA383', '#C4A08A', '#8C96AD', '#B5B5B5'];
   var GROUP_COL = { '부동산': '#BDB3A2', '연금': '#8A84B8', '투자': '#5E929B', '현금/예적금': '#CFAE76', '단기자산': '#A3AEBC' };
@@ -249,6 +249,8 @@
     var catHtml = h2('올해 지출 카테고리', (lm ? '1~' + lm + '월 · ' : '') + '합계 ' + man(ct)) + cats.slice(0, 8).map(function (c) {
       return '<div class="catrow" style="grid-template-columns:86px 1fr 40px 64px"><span>' + esc(c[0]) + '</span><span class="track"><i style="width:' + (c[1] / cats[0][1] * 100).toFixed(1) + '%"></i></span><span class="pct">' + pct1(c[1] / ct) + '</span><span class="amt">' + man(c[1]) + '</span></div>';
     }).join('') + '<a class="muted" href="#flow" style="text-decoration:none">소비 분석에서 월별로 보기 ›</a>';
+    var bB = lm ? H.bud.of(ymOf(y, lm)) : null;
+    if (bB) catHtml = h2(lm + '월 예산', '<a class="muted" href="#flow" style="text-decoration:none">분류별로 보기 ›</a>') + H.bud.total(bB) + '<div class="divider" style="margin-top:4px"></div>' + catHtml;
 
     return header('한눈에', '', yearSelect()) + kpis +
       '<div class="pc-grid g21">' + card(h2('자산 구성 추이', esc(T12 ? T12.range : (mo.labels[0] || '') + ' ~ ' + (mo.labels[li] || '')) + ' · 그래프를 짚으면 그달 값') + chart) + card(h2('자산 구성', esc(mo.labels[li] || '') + ' 기준') + comp) + '</div>' +
@@ -325,6 +327,18 @@
       }).join('') + '</div><a class="muted" href="#split" style="text-decoration:none">정산·회비 자세히 ›</a>';
     }
     return s;
+  }
+
+  // 분류별 월 예산: 그해 기록이 있는 달 중에서 골라 봄 (처음엔 마지막 달)
+  function budgetCard(y, lm) {
+    if (!lm) return '';
+    var ms = []; for (var m = lm; m >= 1; m--) if (mOf(ymOf(y, m))) ms.push(ymOf(y, m));
+    var ym = ms.indexOf(P.bm) >= 0 ? P.bm : ms[0], B = H.bud.of(ym);
+    var edit = H.isAdmin() ? '<a class="btn ghost sm btnlink" href="#cats" data-adm="kbud">예산 고치기</a>' : '';
+    var top = '<div class="row" style="align-items:center"><h2>' + Number(ym.slice(5)) + '월 예산 <span class="muted" style="font-weight:400">두 사람 합계</span></h2><div class="pc-tools"><select class="chip" data-act="pcbm" aria-label="예산을 볼 달">' +
+      ms.map(function (k) { return '<option value="' + k + '"' + (k === ym ? ' selected' : '') + '>' + Number(k.slice(5)) + '월</option>'; }).join('') + '</select>' + edit + '</div></div>';
+    if (!B) return card(top + '<p class="note">' + (D().budgets ? '아직 정한 예산이 없어요.' : '대시보드 스크립트를 새 버전으로 바꾸면 분류마다 남은 예산이 나와요.') + '</p>');
+    return card(top + H.bud.total(B) + '<div class="budgrid">' + B.rows.map(H.bud.row).join('') + '</div>' + H.bud.other(B));
   }
 
   /* ---------- 화면: 소비 분석 ---------- */
@@ -410,7 +424,7 @@
     if (steady.length) ins.push(['#9CA3AF', '매달 같은 금액: ' + steady.slice(0, 4).map(function (c) { return esc(c) + ' ' + man(Ys[key][c] / Ys.n); }).join(' · ')]);
     var insHtml = h2('눈에 띄는 것', '') + (ins.length ? ins.map(function (i) { return '<div class="insight"><span class="dot" style="background:' + i[0] + '"></span><span>' + i[1] + '</span></div>'; }).join('') : '<p class="note">아직 비교할 기록이 적어요.</p>');
 
-    return header('소비 분석', who !== '함께' ? who + ' 기준' : '', tools) + kpis +
+    return header('소비 분석', who !== '함께' ? who + ' 기준' : '', tools) + kpis + (inc ? '' : budgetCard(y, lm)) +
       card(h2('카테고리별 월 ' + nm, y + '년' + (who !== '함께' ? ' · ' + esc(who) : '')) + (cats.length ? t : '<p class="note">이 조건의 기록이 없어요.</p>')) +
       '<div class="pc-grid g111w">' + card(h2('월 ' + nm + ', 작년과 비교', '') + cmp) + card(h2(lm + '월 사람별', '') + ppl) + card(insHtml) + '</div>';
   }
@@ -557,6 +571,7 @@
     return false;
   }
   function change(t) {
+    if (t.getAttribute('data-act') === 'pcbm') { P.bm = t.value; H.render(); return true; }
     if (t.getAttribute('data-act') === 'pcyear') { P.year = t.value; H.render(); return true; }
     return false;
   }
