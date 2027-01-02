@@ -10,6 +10,7 @@
  *   분류·결제수단 화면에서는 '설정' 분류 표·결제수단 표와 '앱 가져오기' 변환 규칙(AD:AG, AQ:AS)에 써요.
  *   예산 탭에서는 '설정' 지출 분류 표의 월 예산 줄(86행)에 써요.
  *   지출 대분류 칸이 모자라면 목록·드롭다운·연간 보고서 줄·예산 합계 수식도 함께 한 칸 늘려요.
+ *   회비·부채·원금 화면에서는 '회비 관리' B:F, '부채 관리' B:M, '투자금 관리' B·E 의 입력 칸(9~23행)에만 써요.
  * - 바꾼 뒤에는 배포 > 배포 관리 > 수정 > 새 버전으로 다시 배포해 주세요.
  */
 
@@ -30,7 +31,7 @@ function doPost(e) {
   if (!expected || body.key !== expected) return admOut_({ ok: false, error: 'unauthorized' });
   var lock = LockService.getScriptLock();
   try {
-    if (['ping', 'history', 'vals', 'ledgerList', 'accounts', 'manualOpen', 'year', 'cats', 'duesCheck'].indexOf(body.action) < 0) lock.waitLock(30000);
+    if (['ping', 'history', 'vals', 'ledgerList', 'accounts', 'manualOpen', 'year', 'cats', 'duesCheck', 'plans'].indexOf(body.action) < 0) lock.waitLock(30000);
     var ss = SpreadsheetApp.getActiveSpreadsheet();
     var res;
     switch (body.action) {
@@ -58,6 +59,10 @@ function doPost(e) {
       case 'mapSave': res = admMapSave_(ss, body); break;
       case 'payMapSave': res = admPayMapSave_(ss, body); break;
       case 'folioMap': res = admFolioMap_(ss, body); break;
+      case 'plans': res = admPlans_(ss); break;
+      case 'dueSave': res = admDueSave_(ss, body); break;
+      case 'debtSave': res = admDebtSave_(ss, body); break;
+      case 'principalSave': res = admPrincipalSave_(ss, body); break;
       case 'settle': res = admSettle_(ss, body, false); break;
       case 'settleInsert': res = admSettle_(ss, body, true); break;
       case 'duesCheck': res = admDuesCheck_(ss, body); break;
@@ -942,6 +947,199 @@ function admAccountSave_(ss, body) {
   admDashCacheClear_();
   var res = admAccounts_(ss); res.saved = { r: r, name: name, notes: note };
   return res;
+}
+
+
+/* ======================= 회비 · 부채 · 투자 시작 원금 ======================= */
+// '회비 관리' B:F, '부채 관리' B:M, '투자금 관리' B·E 의 9~23행 입력 칸에만 써요. 나머지 칸은 수식이라 저절로 다시 계산돼요.
+// 회비와 부채는 가계부 기록의 '연결' 칸이 이름으로 찾으니, 이미 쓴 이름은 바꾸거나 지우지 않아요.
+var ADM_PL = {
+  FIRST: 9, LAST: 23, INTEREST: '이자',   // 통장 이자 맞추기가 이 이름으로 찾음
+  DUE: { tab: '회비 관리', what: '회비', cols: 5, head: '회비명' }, DEBT: { tab: '부채 관리', what: '부채', cols: 12, head: '부채명' },
+  KINDS: ['주택담보대출', '전세대출', '신용대출', '마이너스통장', '학자금대출', '자동차할부', '카드할부', '기타'],
+  METHODS: ['원리금균등', '원금균등', '만기일시', '할부', '기타']
+};
+function admPlanRows_(ss, tab, head, cols) {
+  var sh = ss.getSheetByName(tab);
+  if (!sh || String(sh.getRange(ADM_PL.FIRST - 1, 2).getValue()).indexOf(head) !== 0) throw new Error("'" + tab + "' 탭의 표 위치가 바뀌어서 멈췄어요");
+  return sh.getRange(ADM_PL.FIRST, 2, ADM_PL.LAST - ADM_PL.FIRST + 1, cols).getValues();
+}
+function admPlans_(ss) {
+  var tz = admTz_(ss), st = ss.getSheetByName('설정'), n = ADM_PL.LAST - ADM_PL.FIRST + 1;
+  var num = function (x) { return typeof x === 'number' ? x : null; };
+  // 이름마다 몇 번 쓰였는지: 가계부 기록 K, 고정 내역 L. 계좌마다 이체가 몇 줄인지도 셈
+  var use = {}, moves = {}, fixed = {}, hit = function (k, f) { k = String(k); if (k) { var u = use[k] || (use[k] = { l: 0, f: 0, m: 0 }); u[f]++; } };
+  var last = admLedgerLast_(ss);
+  if (last >= ADM.L_FIRST) ss.getSheetByName(ADM.LEDGER).getRange(ADM.L_FIRST, 3, last - ADM.L_FIRST + 1, 9).getValues().forEach(function (v) {   // C:K
+    hit(v[8], 'l');
+    if (v[0] === '이체') [v[6], v[7]].forEach(function (a) { if (a !== '') moves[a] = (moves[a] || 0) + 1; });
+  });
+  ss.getSheetByName(ADM.FIXED).getRange(ADM.F_FIRST, 2, ADM.F_LAST - ADM.F_FIRST + 1, 12).getValues().forEach(function (v) {   // B:M
+    var k = String(v[10]); if (!k) return;
+    hit(k, 'f'); (fixed[k] || (fixed[k] = [])).push({ use: v[0] === true, day: num(v[1]), t: String(v[2]), a: num(v[6]) });
+  });
+  var sig = function (v, cols) { return JSON.stringify(v.slice(0, cols)); };
+  var base = function (v, i, D) { var k = String(v[0]); return { r: ADM_PL.FIRST + i, name: k, sig: sig(v, D.cols), use: use[k] || { l: 0, f: 0, m: 0 }, fixed: fixed[k] || [] }; };
+
+  var dues = [], debts = [], inv = [], inTable = {};
+  admPlanRows_(ss, ADM_PL.DUE.tab, ADM_PL.DUE.head, 8).forEach(function (v, i) {   // B:I
+    if (v[0] === '') return;
+    var o = base(v, i, ADM_PL.DUE);
+    o.acct = String(v[1]); o.monthly = num(v[2]); o.target = num(v[3]); o.start = num(v[4]); o.balance = num(v[7]); o.lock = o.name.trim() === ADM_PL.INTEREST;
+    dues.push(o);
+  });
+  admPlanRows_(ss, ADM_PL.DEBT.tab, ADM_PL.DEBT.head, 14).forEach(function (v, i) {   // B:O
+    if (v[0] === '') return;
+    var o = base(v, i, ADM_PL.DEBT);
+    o.kind = String(v[1]); o.owner = String(v[2]); o.bank = String(v[3]); o.principal = num(v[4]); o.rate = num(v[5]); o.method = String(v[6]);
+    o.from = admYmd_(v[7], tz); o.to = admYmd_(v[8], tz); o.monthly = num(v[9]); o.baseDate = admYmd_(v[10], tz); o.base = num(v[11]); o.balance = num(v[13]);
+    debts.push(o);
+  });
+  var acc = st.getRange(ADM_ACC.FIRST, 2, ADM_ACC.LAST - ADM_ACC.FIRST + 1, 6).getValues().filter(function (v) { return v[0] !== ''; }), first = {};   // B:G
+  acc.forEach(function (v) { first[v[0]] = num(v[5]) || 0; });
+  admPlanRows_(ss, ADM2.INV, '투자 계좌', 8).forEach(function (v, i) {   // B:I
+    if (v[0] === '') return;
+    inTable[v[0]] = true;
+    inv.push({ r: ADM_PL.FIRST + i, name: String(v[0]), sig: sig([v[0], v[3]], 2), group: String(v[1]), owner: String(v[2]), start: num(v[3]), first: first[v[0]] || 0, net: num(v[4]), principal: num(v[5]), value: num(v[6]) });
+  });
+  acc.forEach(function (v) { if ((v[2] === '투자' || v[2] === '연금') && !inTable[v[0]]) inv.push({ r: 0, name: String(v[0]), sig: '', group: String(v[2]), owner: String(v[3]), start: null, first: first[v[0]], net: null, principal: null, value: null }); });
+  return {
+    ok: true, dues: dues, debts: debts, inv: inv, max: n, moves: moves, startYear: num(st.getRange('C6').getValue()),
+    accounts: acc.map(function (v) { return String(v[0]); }), owners: st.getRange('E6:E9').getValues().map(function (x) { return String(x[0]); }).filter(Boolean),
+    kinds: ADM_PL.KINDS, methods: ADM_PL.METHODS
+  };
+}
+function admPlanDone_(ss, what, msg) {
+  SpreadsheetApp.flush();
+  admLogSheet_(ss).appendRow([admBatchId_(ss), new Date(), msg, 0, 1, 0, '', '', what, '', '', '', '']);
+  admDashCacheClear_();
+  var res = admPlans_(ss); res.saved = { msg: msg };
+  return res;
+}
+// 고칠 줄 찾기. 화면에서 본 뒤 시트의 입력 칸이 하나라도 바뀌었으면 null
+function admPlanFind_(list, o) { return list.filter(function (x) { return x.r === Number(o.r) && x.sig === String(o.sig); })[0] || null; }
+function admPlanName_(cur, it, name, D) {
+  if (it && it.name === name) return '';
+  var bad = admBadName_(name, D.what), why = it ? admUsed_(it.use) : '';
+  if (bad) return bad;
+  if (/\d{6,}|\d+-\d+-\d+/.test(name)) return '계좌번호 대신 부를 이름을 적어 주세요';
+  if (name.indexOf('부채') >= 0 || name.indexOf('합계') >= 0) return "이름에 '부채'나 '합계'를 넣으면 시트의 제목 줄과 헷갈려서 쓸 수 없어요";
+  if (admSame_(name, ADM_PL.INTEREST) || (it && it.lock)) return "'" + ADM_PL.INTEREST + "'는 통장 이자 맞추기가 쓰는 이름이라 바꾸거나 새로 만들 수 없어요";
+  if (why) return "'" + it.name + "'은(는) " + why + '에서 쓰고 있어서 이름을 바꿀 수 없어요';
+  if (cur.dues.concat(cur.debts).some(function (x) { return x !== it && admSame_(x.name, name); })) return "'" + name + "' 이름이 회비나 부채에 이미 있어요";
+  return '';
+}
+function admPlanWrite_(ss, D, it, line) {
+  var sh = ss.getSheetByName(D.tab), r = it ? it.r : 0;
+  if (!r) {
+    var v = admPlanRows_(ss, D.tab, D.head, D.cols);
+    for (var i = 0; i < v.length && !r; i++) if (v[i].every(function (x) { return x === ''; })) r = ADM_PL.FIRST + i;
+    if (!r) return false;
+  }
+  sh.getRange(r, 2, 1, D.cols).setValues([line]);
+  return true;
+}
+// 줄을 지우고 아래 줄을 한 칸씩 올림 (대시보드가 빈 줄에서 읽기를 멈춰서 가운데가 비면 안 됨)
+function admPlanDel_(ss, D, r) {
+  var g = ss.getSheetByName(D.tab).getRange(ADM_PL.FIRST, 2, ADM_PL.LAST - ADM_PL.FIRST + 1, D.cols), f = g.getFormulas();
+  var v = g.getValues().map(function (row, i) { return row.map(function (x, j) { return f[i][j] || x; }); });
+  v.splice(r - ADM_PL.FIRST, 1); v.push(v[0].map(function () { return ''; }));
+  g.setValues(v);
+}
+function admPlanAsk_(o, why) { return why.length && o.force !== true ? { ok: false, ask: true, error: why.join(' ') } : null; }
+
+// ---------- 회비 ----------
+function admDueSave_(ss, o) {
+  var D = ADM_PL.DUE, cur = admPlans_(ss), it = null, name = String(o.name == null ? '' : o.name).trim(), why = [], ask;
+  if (o.r) { it = admPlanFind_(cur.dues, o); if (!it) return ADM_MOVED; }
+  // 어떤 통장이 처음 회비 통장이 되거나 더는 아니게 되면, 그 통장의 지난 이체가 정산에 들어가거나 빠져요
+  var others = function (a) { return cur.dues.some(function (x) { return x !== it && x.acct === a; }); };
+  var shift = function (a) { if (a && cur.moves[a] && !others(a)) why.push("'" + a + "'의 지난 이체 " + cur.moves[a] + '줄이 정산 계산에서 회비로 다뤄지는지가 바뀌어 지난 정산 금액이 달라질 수 있어요.'); };
+  if (o.del) {
+    if (!it) return ADM_MOVED;
+    if (it.lock) return { ok: false, error: "'" + it.name + "'는 통장 이자 맞추기가 쓰는 회비라 지울 수 없어요" };
+    if (admUsed_(it.use)) return { ok: false, error: "'" + it.name + "'은(는) " + admUsed_(it.use) + '에서 쓰고 있어서 지울 수 없어요' };
+    shift(it.acct);
+    if ((ask = admPlanAsk_(o, why))) return ask;
+    admPlanDel_(ss, D, it.r);
+    return admPlanDone_(ss, '회비', '회비 지움: ' + it.name);
+  }
+  var bad = admPlanName_(cur, it, name, D), acct = String(o.acct || ''), monthly = admNum_(o.monthly), target = admNum_(o.target), start = admNum_(o.start);
+  if (bad) return { ok: false, error: bad };
+  if (!(it && it.acct === acct)) {
+    if (cur.accounts.indexOf(acct) < 0) return { ok: false, error: '돈을 모아 두는 통장을 골라 주세요' };
+    if (it && (it.lock || it.use.l)) return { ok: false, error: it.lock ? "'" + it.name + "'의 통장은 통장 이자 맞추기가 써서 여기서 바꿀 수 없어요" : '지난 기록 ' + it.use.l + '줄이 ' + it.acct + ' 기준으로 적혀 있어서, 통장을 바꾸면 회비 잔액이 틀어져요. 새 통장으로 모으려면 회비를 새로 추가해 주세요' };
+    if (it) shift(it.acct);
+    shift(acct);
+  }
+  if ([monthly, target, start].some(function (x) { return x != null && (!isFinite(x) || x < 0); })) return { ok: false, error: '금액은 0원 이상으로 적어 주세요' };
+  if (it ? (it.start || 0) !== (start || 0) : start) why.push('시작 잔액은 ' + cur.startYear + '년 1월 1일부터 있던 돈으로 계산돼서, 지난달들의 회비 잔액도 함께 바뀌어요.');
+  if (!(it && it.name === name)) { var old = admPlanOrphan_(ss, name); if (old) why.push("가계부 기록에 '" + name + "'(으)로 연결된 " + old + '줄이 이미 있어서 그 줄도 함께 계산돼요.'); }
+  if ((ask = admPlanAsk_(o, why))) return ask;
+  var v = function (x) { return x == null ? '' : x; };
+  if (!admPlanWrite_(ss, D, it, [name, acct, v(monthly), v(target), v(start)])) return { ok: false, error: '회비 표가 다 찼어요 (' + cur.max + '개까지)' };
+  return admPlanDone_(ss, '회비', (it ? '회비 고침: ' : '회비 추가: ') + name);
+}
+function admPlanOrphan_(ss, name) {
+  var last = admLedgerLast_(ss);
+  return last < ADM.L_FIRST ? 0 : ss.getSheetByName(ADM.LEDGER).getRange(ADM.L_FIRST, 11, last - ADM.L_FIRST + 1, 1).getValues().filter(function (v) { return String(v[0]) === name; }).length;
+}
+
+// ---------- 부채 ----------
+function admDebtSave_(ss, o) {
+  var D = ADM_PL.DEBT, cur = admPlans_(ss), it = null, name = String(o.name == null ? '' : o.name).trim(), why = [], ask;
+  if (o.r) { it = admPlanFind_(cur.debts, o); if (!it) return ADM_MOVED; }
+  if (o.del) {
+    if (!it) return ADM_MOVED;
+    if (admUsed_(it.use)) return { ok: false, error: "'" + it.name + "'은(는) " + admUsed_(it.use) + '에서 쓰고 있어서 지울 수 없어요' };
+    if ((ask = admPlanAsk_(o, ['지우면 지난달들의 부채에서도 ' + Math.round(it.balance || 0).toLocaleString() + '원이 빠져 순자산이 그만큼 늘어나 보여요. 다 갚은 것이면 지우지 말고 가계부에 부채상환으로 적어 주세요.']))) return ask;
+    admPlanDel_(ss, D, it.r);
+    return admPlanDone_(ss, '부채', '부채 지움: ' + it.name);
+  }
+  var bad = admPlanName_(cur, it, name, D);
+  if (bad) return { ok: false, error: bad };
+  var kind = String(o.kind || ''), owner = String(o.owner || ''), method = String(o.method || '');
+  if (cur.kinds.indexOf(kind) < 0 && !(it && it.kind === kind)) return { ok: false, error: '종류를 골라 주세요' };
+  if (cur.owners.indexOf(owner) < 0 && !(it && it.owner === owner)) return { ok: false, error: '사용자를 골라 주세요' };
+  if (cur.methods.indexOf(method) < 0 && !(it && it.method === method)) return { ok: false, error: '갚는 방식을 골라 주세요' };
+  var principal = admNum_(o.principal), rate = admNum_(o.rate), monthly = admNum_(o.monthly), base = admNum_(o.base);
+  if (!(principal > 0) || !isFinite(principal)) return { ok: false, error: '빌린 원금을 적어 주세요' };
+  if (rate != null && !(rate >= 0 && rate < 1)) return { ok: false, error: '금리는 0%에서 100% 사이로 적어 주세요' };
+  if ([monthly, base].some(function (x) { return x != null && (!isFinite(x) || x < 0); })) return { ok: false, error: '금액은 0원 이상으로 적어 주세요' };
+  // 날짜가 조금이라도 이상하면 멈춤 (2026-02-31처럼 없는 날은 다음 달로 넘어가 버려서 다시 비교)
+  var tz = admTz_(ss), dates = {}, names = { from: '빌린 날', to: '만기일', baseDate: '잔액 기준일' };
+  for (var k in names) {
+    var s = String(o[k] == null ? '' : o[k]).trim(), d = s ? admDateIn_(s) : null;
+    if (s && admYmd_(d, tz) !== s) return { ok: false, error: names[k] + '을 2026-12-31 모양으로 적어 주세요' };
+    dates[k] = d;
+  }
+  if (!dates.from) return { ok: false, error: '빌린 날을 적어 주세요' };
+  if (dates.to && dates.to <= dates.from) return { ok: false, error: '만기일이 빌린 날보다 빨라요' };
+  if (!dates.baseDate !== (base == null)) return { ok: false, error: '지금 남은 금액과 그 기준일은 둘 다 적거나 둘 다 비워 주세요' };
+  if (dates.baseDate && dates.baseDate < dates.from) return { ok: false, error: '잔액 기준일이 빌린 날보다 빨라요' };
+  if (it && (it.principal !== principal || it.from !== admYmd_(dates.from, tz) || it.baseDate !== admYmd_(dates.baseDate, tz) || it.base !== base)) why.push('원금, 빌린 날, 남은 금액을 바꾸면 지난달들의 부채와 순자산도 다시 계산돼요.');
+  if (!(it && it.name === name)) { var old = admPlanOrphan_(ss, name); if (old) why.push("가계부 기록에 '" + name + "'(으)로 연결된 " + old + '줄이 이미 있어서 그 줄도 함께 계산돼요.'); }
+  if ((ask = admPlanAsk_(o, why))) return ask;
+  var v = function (x) { return x == null ? '' : x; };
+  if (!admPlanWrite_(ss, D, it, [name, kind, owner, admTxt_(o.bank, 40), principal, v(rate), method, dates.from, v(dates.to), v(monthly), v(dates.baseDate), v(base)])) return { ok: false, error: '부채 표가 다 찼어요 (' + cur.max + '개까지)' };
+  return admPlanDone_(ss, '부채', (it ? '부채 고침: ' : '부채 추가: ') + name);
+}
+
+// ---------- 투자 시작 원금 ----------
+// 비우면 설정 탭의 시작 잔액을 원금으로 봐요. 표에 없는 투자·연금 계좌는 빈 줄에 함께 넣어요.
+function admPrincipalSave_(ss, o) {
+  var cur = admPlans_(ss), it = cur.inv.filter(function (x) { return x.r === Number(o.r) && x.name === String(o.name) && x.sig === String(o.sig); })[0];
+  if (!it) return ADM_MOVED;
+  var v = admNum_(o.start), sh = ss.getSheetByName(ADM2.INV), r = it.r;
+  if (v != null && (!isFinite(v) || v < 0)) return { ok: false, error: '시작 원금은 0원 이상으로 적어 주세요' };
+  if (!r) {
+    var t = sh.getRange(ADM_PL.FIRST, 2, cur.max, 4).getValues();
+    for (var i = 0; i < t.length && !r; i++) if (t[i][0] === '' && t[i][3] === '') r = ADM_PL.FIRST + i;
+    if (!r) return { ok: false, error: '투자금 관리 표가 다 찼어요 (' + cur.max + '개까지)' };
+    sh.getRange(r, 2).setValue(it.name);
+  }
+  sh.getRange(r, 5).setValue(v == null ? '' : v);
+  return admPlanDone_(ss, '투자 원금', '투자 시작 원금: ' + it.name + ' ' + (v == null ? '비움' : Math.round(v).toLocaleString() + '원'));
 }
 
 

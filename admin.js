@@ -23,7 +23,7 @@
 
   /* ---------- 스크립트에 요청 ---------- */
   // 읽기만 하는 요청은 응답을 못 받으면(Failed to fetch) 잠깐 쉬고 두 번까지 다시 보냄. 시트에 쓰는 요청은 두 번 들어갈 수 있어 다시 보내지 않음
-  var READS = ['ping', 'history', 'vals', 'ledgerList', 'accounts', 'manualOpen', 'year', 'cats', 'settle', 'fixedList', 'duesCheck'];
+  var READS = ['ping', 'history', 'vals', 'ledgerList', 'accounts', 'manualOpen', 'year', 'cats', 'settle', 'fixedList', 'duesCheck', 'plans'];
   function send(url, opt, again) {
     return fetch(url, opt).catch(function () {
       if (again > 0) return new Promise(function (ok) { setTimeout(ok, again > 1 ? 1000 : 3000); }).then(function () { return send(url, opt, again - 1); });
@@ -58,6 +58,7 @@
       fixed: { box: F, action: 'fixedList', args: function () { return F.picked ? { month: F.month } : {}; }, take: takeFixed, what: '고정 내역을' },
       accounts: { box: A, action: 'accounts', take: takeAccounts, what: '계좌를' },
       cats: { box: K, action: 'cats', take: takeCats, what: '분류를' },
+      plans: { box: P, action: 'plans', take: takePlans, what: '회비·부채를' },
       history: { box: H, action: 'history', take: function (d) { H.data = d; }, what: '기록을' },
       admin: { box: Y, action: 'year', take: takeYear, what: '조회 연도를' }   // 설정 화면의 조회 연도
     });
@@ -92,7 +93,7 @@
       if (o.edit) o.edit = {}; if (o.del) o.del = {};
       localStorage.removeItem(LS_KEEP + k);
     });
-    L.rows = []; A.form = null; K.form = null; T.done = null; F.done = null;
+    L.rows = []; A.form = null; K.form = null; P.form = null; T.done = null; F.done = null;
     C.step = ''; C.fx = ''; C.ok = {}; localStorage.removeItem(LS_CLOSE);
   }
   // 화면에 새 내용을 담음 (받아 온 것, 또는 저장하고 돌려받은 것)
@@ -137,6 +138,7 @@
   // 저장한 뒤: 다른 화면에 받아 둔 내용은 보여 주되, 시트와 다시 맞춰 보기 전에는 저장을 막음
   var preT = null;
   function stale(list) {
+    if (list.indexOf(P) < 0 && !P.busy) list = list.concat(P);   // 회비·부채 화면은 기록, 고정 내역, 계좌, 연결을 모두 함께 보여 줌
     list.forEach(function (o) { o.old = true; o.ver = (o.ver || 0) + 1; o.loadErr = ''; });
     clearTimeout(preT); preT = setTimeout(prefetch, 1200);
   }
@@ -311,7 +313,7 @@
   /* ---------- 화면: 왼쪽 메뉴 ---------- */
   var MENU = [
     ['home', '대시보드'], ['close', '월 마감'], ['upload', '가계부 올리기'], ['history', '올리기 기록'],
-    ['ledger', '가계부 내역'], ['vals', '월말 평가액'], ['settle', '정산'], ['fixed', '고정 내역'], ['accounts', '계좌·자산'], ['cats', '분류·예산·결제수단'],
+    ['ledger', '가계부 내역'], ['vals', '월말 평가액'], ['settle', '정산'], ['fixed', '고정 내역'], ['accounts', '계좌·자산'], ['cats', '분류·예산·결제수단'], ['plans', '회비·부채·원금'],
     ['admin', '설정']
   ];
   var DASH = [['home', '한눈에'], ['flow', '소비 분석'], ['wealth', '자산·투자'], ['split', '정산·회비']];
@@ -713,6 +715,7 @@
     if (route === 'ledger') return viewLedger();
     if (route === 'accounts') return viewAccounts();
     if (route === 'cats') return viewCats();
+    if (route === 'plans') return viewPlans();
     return viewAdmin();
   }
 
@@ -1525,6 +1528,148 @@
     return true;
   }
 
+  /* ======================= 회비 · 부채 · 투자 시작 원금 ======================= */
+  // form.w = due 회비, debt 부채, inv 시작 원금
+  var P = { data: null, busy: '', err: '', msg: '', tab: 'due', form: null, formErr: '', ask: false, delAsk: false };
+  var PL = { due: ['dues', 'dueSave'], debt: ['debts', 'debtSave'], inv: ['inv', 'principalSave'] };
+  function pFind(d, f) { return ((d && d[PL[f.w][0]]) || []).filter(function (x) { return x.r === f.r && (x.r || x.name === f.orig); })[0] || null; }
+  function takePlans(d) {
+    var f = P.form;
+    P.moved = '';
+    if (P.data && f && f.orig) {
+      var a = pFind(P.data, f), b = pFind(d, f);
+      if (!b || !a || a.sig !== b.sig || a.name !== b.name) { P.form = null; P.moved = '고치던 줄이 그사이 시트에서 바뀌어 닫았어요. 새 내용을 보고 다시 고쳐 주세요.'; }
+    }
+    P.data = d;
+  }
+  function pName(x) { return x.lock ? '누적 ' + x.name : x.name; }   // 대시보드와 같은 이름으로 보여 줌. 시트에는 '이자' 그대로
+  function pFixed(x) { return x.fixed.map(function (f) { return (f.use ? '' : '(꺼짐) ') + '매달 ' + (f.day || '?') + '일 ' + comma(f.a); }).join(', '); }
+  function pGain(start, x) {   // 시작 원금을 바꾸면 지금 원금과 수익률이 어떻게 되는지
+    var p = (start == null ? x.first : start) + (x.net || 0), g = (x.value || 0) - p;
+    return { p: p, g: g, txt: '원금 ' + comma(p) + '원, 손익 ' + (g > 0 ? '+' : g < 0 ? '−' : '') + comma(Math.abs(g)) + '원' + (p > 0 ? ', 수익률 ' + (g > 0 ? '+' : g < 0 ? '−' : '') + (Math.round(Math.abs(g) / p * 1000) / 10).toFixed(1) + '%' : '') };
+  }
+  function pPreview() {
+    var f = P.form, x = pFind(P.data, f);
+    if (!x || !x.r) return '이 계좌는 아직 투자금 관리 표에 없어요. 저장하면 표에 넣고 원금과 수익률을 계산해요.';
+    var now = pGain(x.start, x), next = pGain(numIn(f.start), x);
+    return '지금: ' + now.txt + (now.p === next.p ? '' : ' → 저장하면: ' + next.txt);
+  }
+  function pForm() {
+    var d = P.data, f = P.form, it = f.orig ? pFind(d, f) : null, title, body, note, del = false;
+    var lab = function (n, h) { return '<label>' + esc(n) + h + '</label>'; };
+    var inp = function (k, ph, w, x) { return '<input class="cell-in" data-adm="pin" data-f="' + k + '" value="' + esc(f[k] == null ? '' : f[k]) + '" placeholder="' + esc(ph) + '" style="width:' + (w || 180) + 'px"' + (x || '') + '>'; };
+    var won = function (k, ph) { return inp(k, ph, 150, ' inputmode="numeric"'); };
+    var sel = function (k, list) { var o = f[k] && list.indexOf(f[k]) < 0 ? [f[k]].concat(list) : list; return '<select class="cell-sel plain" data-adm="pin" data-f="' + k + '"><option value="">고르기</option>' + o.map(function (v) { return '<option' + (v === f[k] ? ' selected' : '') + '>' + esc(v) + '</option>'; }).join('') + '</select>'; };
+    var fix = function (t) { return '<b>' + esc(t) + '</b>'; };
+    if (f.w === 'inv') {
+      title = it.name + ' 시작 원금';
+      body = lab(d.startYear + '년 전까지 넣은 돈', won('start', '비우면 ' + comma(it.first)));
+      note = d.startYear + '년부터 넣고 뺀 돈은 가계부 기록에서 자동으로 더해요. 그 전에 넣은 돈만 적어 주세요. 비우면 계좌의 시작 잔액(' + comma(it.first) + '원)을 원금으로 봐요. 지난달들의 수익률도 함께 바뀌어요.';
+    } else if (f.w === 'due') {
+      title = it ? pName(it) + ' 고치기' : '새 회비';
+      body = lab('이름', it && (it.lock || !kFree(it.use)) ? fix(pName(it)) : inp('name', '예: 시댁회비')) + lab('모아 두는 통장', it && (it.lock || it.use.l) ? fix(it.acct) : sel('acct', d.accounts)) +
+        lab('월 적립액', won('monthly', '예: 100,000')) + lab('목표 금액 (없으면 비워 두세요)', won('target', '예: 3,000,000')) + lab(d.startYear + '년 1월 1일에 있던 돈', won('start', '없으면 비워 두세요'));
+      note = it && it.lock ? '통장 이자 맞추기가 쓰는 회비라 이름과 통장은 바꾸거나 지울 수 없어요.'
+        : it && !kFree(it.use) ? '이미 쓰고 있어서 (' + kUse(it.use) + ') 이름을 바꾸거나 지울 수 없어요.' + (it.use.l ? ' 통장도 지난 기록과 이어져 있어 그대로 둬요.' : '')
+        : it ? '아직 쓴 적이 없어서 이름을 바꾸거나 지울 수 있어요.' : '추가하면 가계부와 고정 내역의 연결 목록에 바로 나와요. 가계부 앱 카테고리와 똑같은 이름으로 지으면, 그 카테고리로 올린 내역이 이 회비에 연결돼요. 월 적립액은 참고로 보는 금액이라, 매달 자동으로 넣으려면 고정 내역에 이체 줄을 만들고 연결에서 이 회비를 골라 주세요.';
+      del = !!it && !it.lock && kFree(it.use);
+    } else {
+      title = it ? it.name + ' 고치기' : '새 부채';
+      body = lab('이름', it && !kFree(it.use) ? fix(it.name) : inp('name', '예: 전세대출')) + lab('종류', sel('kind', d.kinds)) + lab('사용자', sel('owner', d.owners)) + lab('빌린 곳', inp('bank', '예: 국민은행', 150)) +
+        lab('빌린 원금 (할부는 총액)', won('principal', '예: 50,000,000')) + lab('금리(연, %)', inp('rate', '예: 3.5', 90, ' inputmode="decimal"')) + lab('갚는 방식', sel('method', d.methods)) +
+        lab('빌린 날', inp('from', '2026-12-31', 120)) + lab('만기일', inp('to', '2029-12-31', 120)) + lab('월 납입액', won('monthly', '예: 500,000')) +
+        lab('지금 남은 금액 (갚던 중이면)', won('base', '처음부터 적으면 비움')) + lab('남은 금액의 기준일', inp('baseDate', '2026-12-31', 120));
+      note = '빌린 날부터 순자산에서 빠져요. 이미 갚던 대출이면 지금 남은 금액과 그 날짜를 적어 주세요. 그 뒤로 갚은 돈만 빼요. 갚은 돈은 가계부나 고정 내역에서 부채상환으로 적고 연결에서 이 부채를 고르면 돼요.' +
+        (it && !kFree(it.use) ? ' 이미 쓰고 있어서 (' + kUse(it.use) + ') 이름을 바꾸거나 지울 수 없어요.' : '');
+      del = !!it && kFree(it.use);
+    }
+    return '<section class="card acc-form" id="pform"><h2>' + esc(title) + '</h2><div class="form-grid">' + body + '</div>' + (f.w === 'inv' ? '<p id="ppre" style="margin:0;font-size:13px">' + esc(pPreview()) + '</p>' : '') +
+      '<p class="note" style="margin:0">' + esc(note) + '</p>' + banner(P.formErr) +
+      '<div class="foot-btns" data-sync="pform"><button class="btn ghost sm" data-adm="pclose">닫기</button>' +
+      (del && P.ask !== 'save' ? '<button class="btn ghost sm' + (P.delAsk || P.ask ? ' danger' : '') + '" data-adm="pdel"' + off(P) + '>' + (P.ask ? '그래도 지우기' : P.delAsk ? '한 번 더 누르면 지워요' : '지우기') + '</button>' : '') +
+      (P.ask !== 'del' ? '<button class="btn sm" data-adm="psave"' + off(P) + '>' + (P.busy ? '저장하는 중…' : P.ask ? '그래도 저장' : it ? '저장' : '추가') + '</button>' : '') + '</div></section>';
+  }
+  function viewPlans() {
+    need('plans');
+    var top = head('회비·부채·원금', '회비 항목과 부채를 등록하고, 투자 계좌에 처음 넣은 돈을 적어요.', 0);
+    if (!P.data) return top + again(P.loadErr, 'plans');
+    var d = P.data, w = P.tab, chip = function (k, t, n) { return '<button class="chip" data-adm="ptab" data-k="' + k + '" aria-pressed="' + (w === k) + '">' + t + ' ' + n + '</button>'; };
+    var amt = function (n) { return '<td class="num">' + (n == null ? '' : comma(n)) + '</td>'; };
+    var table = function (heads, rows, none) { return '<div class="tbl-wrap" style="max-height:none"><table class="tbl"><thead><tr>' + heads.map(function (h) { return '<th' + (h[0] === '#' ? ' class="num">' + esc(h.slice(1)) : '>' + esc(h)) + '</th>'; }).join('') + '<th></th></tr></thead><tbody>' + (rows || '<tr><td class="empty" colspan="' + (heads.length + 1) + '">' + none + '</td></tr>') + '</tbody></table></div>'; };
+    var edit = function (x) { return '<td><button class="btn ghost sm" data-adm="popen" data-k="' + x.r + '" data-s="' + esc(x.name) + '">고치기</button></td></tr>'; };
+    var bar = function (n, label) { return '<div class="adm-bar"><span class="muted">' + n + ' / ' + d.max + '개</span><button class="btn sm" data-adm="popen"' + (n >= d.max ? ' disabled' : '') + '>' + label + '</button></div>'; };
+    var body;
+    if (w === 'due') body = bar(d.dues.length, '+ 새 회비') + table(['이름', '모아 두는 통장', '#월 적립액', '#목표 금액', '#지금 잔액', '고정 내역', '쓰인 곳'], d.dues.map(function (x) {
+      return '<tr><td><b>' + esc(pName(x)) + '</b></td><td>' + esc(x.acct) + '</td>' + amt(x.monthly) + amt(x.target) + amt(x.balance) + '<td class="muted">' + esc(pFixed(x)) + '</td><td class="muted">' + esc(kUse(x.use) || '아직 없음') + '</td>' + edit(x);
+    }).join(''), '회비가 없어요');
+    else if (w === 'debt') body = bar(d.debts.length, '+ 새 부채') + table(['이름', '종류', '사용자', '#원금', '#남은 금액', '#금리', '빌린 날 ~ 만기', '#월 납입액', '고정 내역'], d.debts.map(function (x) {
+      return '<tr><td><b>' + esc(x.name) + '</b></td><td>' + esc(x.kind) + '</td><td>' + esc(x.owner) + '</td>' + amt(x.principal) + amt(x.balance) + '<td class="num">' + esc(pctTxt(x.rate)) + '</td><td>' + esc(x.from) + (x.to ? ' ~ ' + esc(x.to) : '') + '</td>' + amt(x.monthly) + '<td class="muted">' + esc(pFixed(x)) + '</td>' + edit(x);
+    }).join(''), '부채가 없어요');
+    else body = '<p class="note" style="margin:0">' + d.startYear + '년 전까지 넣은 돈이에요. 계좌는 <a href="#accounts">계좌·자산</a>에서 추가해요.</p>' + table(['계좌', '구분', '#시작 원금', '#그 뒤 넣은 돈', '#지금 원금', '#평가액', '#손익'], d.inv.map(function (x) {
+      var g = x.r ? pGain(x.start, x).g : null;
+      return '<tr><td><b>' + esc(x.name) + '</b></td><td>' + esc(x.group) + '</td>' + (x.r ? (x.start == null ? '<td class="num muted">' + comma(x.first) + ' (시작 잔액)</td>' : amt(x.start)) + amt(x.net) + amt(x.principal) + amt(x.value) +
+        '<td class="num"' + (g ? ' style="color:' + (g > 0 ? '#D92D20' : '#1D4ED8') + '"' : '') + '>' + (g > 0 ? '+' : g < 0 ? '−' : '') + comma(Math.abs(g)) + '</td>' : '<td class="muted" colspan="5">아직 투자금 관리 표에 없어요</td>') + edit(x);
+    }).join(''), '투자·연금 계좌가 없어요');
+    return top + '<div class="chips" role="group" aria-label="보기">' + chip('due', '회비', d.dues.length) + chip('debt', '부채', d.debts.length) + chip('inv', '투자 원금', d.inv.length) + '</div>' +
+      mark('plans') + banner(P.msg, 'ok') + (P.form ? pForm() : '') + body;
+  }
+  function pClear() { P.formErr = ''; P.ask = false; P.delAsk = false; }
+  function pSave(del) {
+    var f = P.form; if (!f || !ready(P)) return;
+    var b = Object.assign({}, f), act = PL[f.w][1];
+    delete b.w; delete b.orig;
+    if (!f.orig) b.r = 0;
+    ['monthly', 'target', 'start', 'principal', 'base'].forEach(function (k) { if (k in b) b[k] = numIn(b[k]); });
+    if ('rate' in b) b.rate = numIn(b.rate) == null ? null : Math.round(numIn(b.rate) * 1e4) / 1e6;   // 3.5 → 0.035
+    if (del) b.del = true;
+    if (P.ask) b.force = true;
+    P.busy = '저장'; pClear(); P.msg = ''; host.render();
+    api(act, b).then(function (d) {
+      P.form = null; put('plans', d); P.msg = d.saved.msg;
+      var names = function (l) { return l.map(function (x) { return x.name; }); };   // 열어 둔 화면의 연결 목록에도 바로
+      [S.pv, M.base].forEach(function (x) { if (x && x.options) x.options = Object.assign({}, x.options, { dues: names(d.dues), debts: names(d.debts) }); });
+      if (M.base) { M.base.keep = {}; d.dues.forEach(function (x) { M.base.keep[x.name] = x.acct; }); }
+      stale([L, F, T, Y, K, A, H]); host.refresh(true);
+    }).catch(function (e) {
+      P.formErr = e.lost ? duesErr(e) + '. 이미 저장됐을 수 있으니 아래 표를 확인해 주세요.' : duesErr(e);
+      P.ask = e.data && e.data.ask ? (del ? 'del' : 'save') : false;
+      if (!P.ask) stale([P]);
+    }).then(function () { P.busy = ''; host.render(); });
+  }
+  function click5(a, t) {
+    var k = t.getAttribute('data-k'), d = P.data;
+    if (a === 'ptab') { P.tab = k; P.form = null; P.msg = ''; pClear(); host.render(); }
+    else if (a === 'pclose') { P.form = null; pClear(); host.render(); }
+    else if (a === 'psave') pSave(false);
+    else if (a === 'pdel') {
+      if (P.delAsk || P.ask) { pSave(true); return true; }
+      var mine = P.form; P.delAsk = true; host.render(); setTimeout(function () { if (P.delAsk && P.form === mine) { P.delAsk = false; host.render(); } }, 4000);
+    }
+    else if (a === 'popen') {
+      if (!d || P.busy) return true;
+      var w = P.tab, x = k == null ? null : pFind(d, { w: w, r: Number(k), orig: t.getAttribute('data-s') }), c = function (n) { return n == null ? '' : comma(n); };
+      if (k != null && !x) return true;
+      var f = { w: w, r: x ? x.r : 0, orig: x ? x.name : '', sig: x ? x.sig : '', name: x ? x.name : '' };
+      if (w === 'inv') f.start = c(x.start);
+      else if (w === 'due') Object.assign(f, x ? { acct: x.acct, monthly: c(x.monthly), target: c(x.target), start: c(x.start) } : { acct: (d.dues[0] || {}).acct || '', monthly: '', target: '', start: '' });
+      else Object.assign(f, x ? { kind: x.kind, owner: x.owner, bank: x.bank, principal: c(x.principal), rate: x.rate == null ? '' : String(Math.round(x.rate * 1e6) / 1e4), method: x.method, from: x.from, to: x.to, monthly: c(x.monthly), base: c(x.base), baseDate: x.baseDate }
+        : { kind: '', owner: '', bank: '', principal: '', rate: '', method: '', from: '', to: '', monthly: '', base: '', baseDate: '' });
+      P.form = f; P.msg = ''; P.moved = ''; pClear(); host.render(); window.scrollTo(0, 0);
+      var el = document.querySelector('#pform input'); if (el) el.focus({ preventScroll: true });
+    }
+    else return false;
+    return true;
+  }
+  function change5(a, t) {
+    if (a !== 'pin') return false;
+    var f = P.form, k = t.getAttribute('data-f'); if (!f) return true;
+    f[k] = t.value;
+    if (['monthly', 'target', 'start', 'principal', 'base'].indexOf(k) >= 0) { var n = numIn(t.value); t.value = f[k] = n != null ? comma(n) : ''; }
+    if (k === 'start' && f.w === 'inv') document.getElementById('ppre').textContent = pPreview();
+    if (P.ask || t.tagName === 'SELECT') { pClear(); host.render(); }   // 바꾼 뒤에는 다시 확인받음
+    return true;
+  }
+
   /* ======================= 월 마감: 올리기 → 고정 내역 → 평가액 → 정산을 한 화면에서 =======================
      새로 만든 표는 없고 각 메뉴의 화면을 그대로 넣어요. 끝났는지는 시트에서 받은 내용으로만 판단해서,
      다른 메뉴나 시트에서 한 일도 그대로 반영돼요. 이 PC에는 '이대로 끝내기'를 누른 단계만 남겨요. */
@@ -1700,7 +1845,7 @@
   /* ---------- 동작 ---------- */
   function click(t) {
     var a = t.getAttribute('data-adm');
-    if (clickM(a, t) || click2(a, t) || click3(a, t) || click4(a, t) || clickC(a, t)) return true;
+    if (clickM(a, t) || click2(a, t) || click3(a, t) || click4(a, t) || click5(a, t) || clickC(a, t)) return true;
     if (a === 'filter') { var k = t.getAttribute('data-k'); S.filter = S.filter === k && k !== 'all' ? 'all' : k; host.render(); }
     else if (a === 'cancel') {
       if (S.busy) return;
@@ -1759,7 +1904,7 @@
   }
   function change(t) {
     var a = t.getAttribute('data-adm');
-    if (changeM(a, t) || change2(a, t) || change3(a, t) || change4(a, t) || changeC(a, t)) { paint(); return true; }
+    if (changeM(a, t) || change2(a, t) || change3(a, t) || change4(a, t) || change5(a, t) || changeC(a, t)) { paint(); return true; }
     if (a === 'file') { readFile(t.files && t.files[0]); t.value = ''; }
     else if (a === 'edit') {
       var r = t.getAttribute('data-r'), f = t.getAttribute('data-f');
@@ -1803,13 +1948,13 @@
     if (route === 'close') return [C.month, C.step, C.step && listKey(C.step)].join('|');
     if (route === 'upload') return [S.step, S.pv && S.pv.id, S.filter].join('|');
     if (route === 'ledger') return [L.month, L.t, L.q].join('|');
-    return String(route === 'vals' ? V.month : route === 'settle' ? T.month : route === 'fixed' ? F.month : route === 'cats' ? K.tab + K.t : '');
+    return String(route === 'vals' ? V.month : route === 'settle' ? T.month : route === 'fixed' ? F.month : route === 'cats' ? K.tab + K.t : route === 'plans' ? P.tab : '');
   }
 
   window.Admin = {
     init: function (h) { host = h; restore(); setTimeout(prefetch, 500); },
     forget: function () { wipe(); },
     on: on, wide: wide, isAdmin: isAdmin, side: side, view: view, click: click, change: change, listKey: listKey, keyCard: keyCard, duesBox: duesBox,
-    routes: ['close', 'upload', 'history', 'ledger', 'vals', 'settle', 'fixed', 'accounts', 'cats', 'admin']
+    routes: ['close', 'upload', 'history', 'ledger', 'vals', 'settle', 'fixed', 'accounts', 'cats', 'plans', 'admin']
   };
 })();
