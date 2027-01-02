@@ -320,3 +320,21 @@ main.wide .lc .tip{flex-direction:column;align-items:flex-start;gap:2px}
 .dues-int .field{width:200px}
 .dues-int .field input{height:40px;width:100%}
 .dues-int .line{display:flex;justify-content:space-between;gap:12px;max-width:420px;font-size:13px}
+
+/* 월 마감 */
+.csteps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;list-style:none;margin:0;padding:0}
+.csteps button{width:100%;height:100%;display:flex;align-items:center;gap:12px;text-align:left;background:#FFFFFF;border:1px solid transparent;border-radius:14px;padding:14px 16px;font:inherit;color:#1F2328;cursor:pointer}
+.csteps button[aria-current]{border-color:#1F2328}
+.csteps .num{width:28px;height:28px;flex:none;border-radius:14px;background:#F0F1F3;color:#4B5563;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700}
+.csteps .done .num{background:#DCFCE7;color:#16A34A}
+.csteps .part .num{background:#FEF3C7;color:#92400E}
+.csteps .tx{display:flex;flex-direction:column;gap:2px;min-width:0}
+.csteps b{font-size:14px}
+.csteps small{font-size:12px;color:#4B5563}
+.csteps .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.cnote{display:flex;flex-direction:column;gap:12px}
+.cnote:empty{display:none}
+.cnext{display:flex;justify-content:space-between;align-items:center;gap:16px;background:#ECFDF3;border-radius:12px;padding:10px 12px 10px 16px;font-size:13px;color:#166534;min-height:58px}
+.cnext.part{background:#FFFBEB;color:#7C4A03}
+.cnext .btn{flex:none}
+a.btn.sm{display:inline-flex;align-items:center;text-decoration:none}
