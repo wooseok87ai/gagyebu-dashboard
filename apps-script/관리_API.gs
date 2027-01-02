@@ -8,7 +8,7 @@
  *   설정 화면에서 조회 연도를 바꾸면 '설정' 조회 연도 칸에 쓰고 '정산' E4(직접 지정)를 비워요. 수식 칸은 건드리지 않아요.
  *   폴리오에 들어온 추가저축 입금이 정산 금액과 같으면 '가계부 기록'에 정산 줄을 넣어요 (매일 저녁 한 번, PC 화면을 열 때도).
  *   이때 폴리오가 늦게 넣은 거래로 지난 순자산을 다시 계산했으면 '투자금 관리' 월말 평가액(V, W열)도 따라 고쳐요. 손으로 적은 값은 그대로 둬요.
- *   정산·회비 화면에서 회비 통장 총액을 적으면 늘어난 이자를 '가계부 기록'에 수입 한 줄로 넣어요.
+ *   정산·회비 화면에서 회비 통장 총액을 적으면 늘어난 이자를 '가계부 기록'에 이체 한 줄(출금 계좌 없음)로 넣어요. 수입에는 안 잡혀요.
  *   분류·결제수단 화면에서는 '설정' 분류 표·결제수단 표와 '앱 가져오기' 변환 규칙(AD:AG, AQ:AS)에 써요.
  *   예산 탭에서는 '설정' 지출 분류 표의 월 예산 줄(86행)에 써요.
  *   지출 대분류 칸이 모자라면 목록·드롭다운·연간 보고서 줄·예산 합계 수식도 함께 한 칸 늘려요.
@@ -803,7 +803,7 @@ function admDuesCheck_(ss, body) {
     if (!(v[9] in bal)) return;
     var d = admYmd_(v[0], tz);
     if (d > today) bal[v[9]] -= Number(v[19]) || 0;
-    else if (v[9] === intDue[0] && v[1] === '수입' && d > since) since = d;
+    else if (v[9] === intDue[0] && Number(v[19]) > 0 && d > since) since = d;
   });
   var items = Object.keys(bal).map(function (k) { return { name: k, balance: Math.round(bal[k]) }; });
   var sum = items.reduce(function (s, x) { return s + x.balance; }, 0), diff = total - sum;
@@ -818,7 +818,8 @@ function admDuesInterest_(ss, body) {
   if (!c.ok) return c;
   if (c.diff !== Number(body.diff)) return { ok: false, error: '그사이 회비 잔액이 바뀌었어요. 새로 계산한 이자를 확인해 주세요', check: c };
   if (c.diff <= 0) return { ok: false, error: '새로 적을 이자가 없어요', check: c };
-  var line = [admDateIn_(c.today), '수입', '금융소득', '이자', '회비 통장 이자', c.diff, '', '', c.account, '이자', '통장 총액 ' + c.total.toLocaleString() + '원에서 계산'];
+  // 생활비로 쓰는 돈이 아니라서 수입이 아닌 회비 적립으로 적음. 연간 보고서 '회비 통장' 줄도 이 줄은 빼고 셈
+  var line = [admDateIn_(c.today), '이체', '', '', '회비 통장 이자', c.diff, '', '', c.account, '이자', '통장 총액 ' + c.total.toLocaleString() + '원에서 계산'];
   var id = admBatchId_(ss), put = admAppend_(ss, [line], id, '회비 통장 이자', 1, 0, 0);
   if (!put.ok) return put;
   admDashCacheClear_();

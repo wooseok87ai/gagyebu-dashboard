@@ -209,7 +209,7 @@ function dashLedger_(ss, tz, accountGroup, settle) {
     var who = String(row[C.who]).trim() || '공동';
     var cat = String(row[C.cat]).trim() || '기타';
     m.count++;
-    m.duesAdj -= dashNum_(row[C.dues]); // 연간 보고서 '회비 통장' 줄과 같은 계산 (−회비 증감)
+    if (!(type === '이체' && String(row[C.link]).trim() === '이자')) m.duesAdj -= dashNum_(row[C.dues]); // 연간 보고서 '회비 통장' 줄과 같은 계산 (−회비 증감, 통장 이자는 뺌)
     if (type === '수입') {
       m.income += amt;
       m.incomeByCat[cat] = (m.incomeByCat[cat] || 0) + amt;
