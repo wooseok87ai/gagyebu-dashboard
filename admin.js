@@ -619,6 +619,51 @@
       stale([Y]);
     }).then(function () { Y.busy = ''; host.render(); });
   }
+  // ---------- 회비 통장 이자: 통장 총액을 적으면 회비 합계를 뺀 나머지를 이자로 넣음 (PC 정산·회비 화면의 회비 카드) ----------
+  var I = { total: '', res: null, busy: '', err: '', msg: '' };
+  function duesBox() {
+    if (!on()) return '';
+    var r = I.res, out = '';
+    if (r) {
+      out = '<div class="line"><span>통장 총액</span><span>' + comma(r.total) + '</span></div><div class="line"><span>가계부의 회비 합계 (지금까지 이자 포함)</span><span>−' + comma(r.sum) + '</span></div>' +
+        '<div class="line"><b>새 이자</b><b>' + (r.diff < 0 ? '−' : '') + comma(Math.abs(r.diff)) + '</b></div>';
+      if (r.diff < 0) out += banner('통장이 회비 합계보다 ' + comma(-r.diff) + '원 적어요. 회비로 쓴 돈을 가계부에 아직 안 올렸거나, 적립을 통장에 아직 안 보냈는지 봐 주세요.');
+      else if (!r.diff) out += banner('통장과 회비 합계가 딱 맞아요. 새로 적을 이자가 없어요.', 'ok');
+      else {
+        if (r.big) out += banner('이자로 보기에는 커요. 마지막 이자(' + r.since + ') 뒤로 어림하면 ' + comma(r.guess) + '원쯤이에요. 아직 안 올린 적립이나, 통장에서 아직 안 꺼낸 환급이 있는지 먼저 봐 주세요.');
+        out += '<div class="foot-btns"><button class="btn sm" data-adm="isave"' + (I.busy ? ' disabled' : '') + '>' + (I.busy === '저장' ? '넣는 중…' : (r.big ? '그래도 ' : '') + comma(r.diff) + '원을 이자로 넣기') + '</button></div>';
+      }
+    }
+    return '<div class="dues-int"><b>통장 이자 맞추기</b><p class="note" style="margin:0">통장에 지금 있는 총액을 적으면, 회비를 뺀 나머지를 이자로 넣어요. 그달 가계부를 다 올린 뒤에 해 주세요.</p>' +
+      '<div class="row" style="gap:8px;align-items:flex-end;justify-content:flex-start"><label class="field">통장 총액<input id="dues-total" type="text" inputmode="numeric" autocomplete="off" placeholder="예: 3,370,000" value="' + esc(I.total) + '"' + (I.busy === '저장' ? ' disabled' : '') + '></label>' +
+      '<button class="btn ghost sm" data-adm="icheck"' + (I.busy ? ' disabled' : '') + '>' + (I.busy === '계산' ? '계산하는 중…' : '이자 계산') + '</button></div>' + banner(I.err) + out +
+      (I.msg ? '<div class="banner ok" role="status">' + esc(I.msg) + ' <a href="#history">올리기 기록</a>에서 되돌릴 수 있어요.</div>' : '') + '</div>';
+  }
+  function duesErr(e) { return e.message === '모르는 요청이에요' ? '이 기능을 쓰려면 시트의 관리_API 스크립트를 새 판으로 바꾸고 새 버전으로 배포해 주세요.' : e.message; }
+  function checkDues() {
+    if (I.busy) return;
+    var n = String(I.total).trim() === '' ? null : numIn(I.total), asked = I.total;
+    I.res = null; I.msg = ''; I.err = n == null ? '통장에 있는 총액을 적어 주세요' : '';
+    if (n == null) { host.render(); return; }
+    I.busy = '계산'; host.render();
+    api('duesCheck', { total: n }).then(function (d) { if (I.total === asked) I.res = d; }).catch(function (e) { if (I.total === asked) I.err = duesErr(e); })
+      .then(function () { I.busy = ''; host.render(); });
+  }
+  function saveDues() {
+    var r = I.res; if (I.busy || !r || r.diff <= 0) return;
+    I.busy = '저장'; I.err = ''; host.render();
+    api('duesInterest', { total: r.total, diff: r.diff }).then(function (d) {
+      I.res = null; I.total = ''; I.msg = '이자 ' + comma(d.diff) + '원을 넣었어요.'; stale([T, Y, F, L, H]); host.refresh(true);
+    }).catch(function (e) { I.err = '넣지 못했어요: ' + duesErr(e); I.res = (e.data && e.data.check) || null; stale([L, H]); })   // 응답만 못 받았을 수 있어 다시 계산하게 함
+      .then(function () { I.busy = ''; host.render(); });
+  }
+  document.addEventListener('input', function (e) {
+    if (e.target.id !== 'dues-total') return;
+    I.total = e.target.value;
+    if (I.res || I.err || I.msg) { I.res = null; I.err = ''; I.msg = ''; host.render(); }
+  });
+  document.addEventListener('keydown', function (e) { if (e.target.id === 'dues-total' && e.key === 'Enter' && !e.isComposing) { e.preventDefault(); checkDues(); } });
+
   function keyCard() {
     var has = !!(conf && conf.key);
     return '<section class="card adm-key"><h2>관리자 키 (PC 관리 모드)</h2>' +
@@ -1435,6 +1480,8 @@
     else if (a === 'again') { var ak = t.getAttribute('data-k'); if (boxes()[ak] && !SC[ak].box.busy) { SC[ak].box.old = true; pull(ak); } host.render(); }
     else if (a === 'ypick') { Y.pick = Number(t.getAttribute('data-k')); Y.msg = ''; Y.err = ''; host.render(); }
     else if (a === 'ysave') saveYear();
+    else if (a === 'icheck') checkDues();
+    else if (a === 'isave') saveDues();
     else if (a === 'undo') {
       var id = t.getAttribute('data-id');
       if (S.undoAsk !== id) { S.undoAsk = id; host.render(); setTimeout(function () { if (S.undoAsk === id) { S.undoAsk = ''; host.render(); } }, 5000); return; }
@@ -1512,7 +1559,7 @@
   window.addEventListener('beforeunload', function (e) { if (S.busy || M.rows.length) { e.preventDefault(); e.returnValue = ''; } });
 
   // 설정 화면을 나가면 고르다 만 연도와 안내는 지워요 (받아 둔 내용은 남겨서 다음에 바로 보여 줌)
-  window.addEventListener('hashchange', function () { lastView = ''; if ((location.hash || '').slice(1) !== 'admin' && !Y.busy) { Y.pick = Y.data ? Y.data.year : 0; Y.err = ''; Y.msg = ''; } });
+  window.addEventListener('hashchange', function () { lastView = ''; if (!I.busy) I = { total: '', res: null, busy: '', err: '', msg: '' }; if ((location.hash || '').slice(1) !== 'admin' && !Y.busy) { Y.pick = Y.data ? Y.data.year : 0; Y.err = ''; Y.msg = ''; } });
 
   var resizeT = null;
   window.addEventListener('resize', function () { clearTimeout(resizeT); resizeT = setTimeout(function () { if (host) host.render(); }, 150); });
@@ -1527,7 +1574,7 @@
   window.Admin = {
     init: function (h) { host = h; restore(); setTimeout(prefetch, 500); },
     forget: function () { wipe(); },
-    on: on, wide: wide, isAdmin: isAdmin, side: side, view: view, click: click, change: change, listKey: listKey, keyCard: keyCard,
+    on: on, wide: wide, isAdmin: isAdmin, side: side, view: view, click: click, change: change, listKey: listKey, keyCard: keyCard, duesBox: duesBox,
     routes: ['upload', 'history', 'ledger', 'vals', 'settle', 'fixed', 'accounts', 'cats', 'admin']
   };
 })();

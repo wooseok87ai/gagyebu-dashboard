@@ -6,6 +6,7 @@
  * - 시트에 쓰는 곳: '앱 가져오기' B5:I (붙여넣기 칸)와 고친 칸, '가계부 기록' B:L + M(올린 묶음),
  *   '앱 기록' 탭(없으면 새로 만듦), '투자금 관리' 평가액 기록 T:W, '고정 내역' B:M 입력 칸.
  *   설정 화면에서 조회 연도를 바꾸면 '설정' 조회 연도 칸에 쓰고 '정산' E4(직접 지정)를 비워요. 수식 칸은 건드리지 않아요.
+ *   정산·회비 화면에서 회비 통장 총액을 적으면 늘어난 이자를 '가계부 기록'에 수입 한 줄로 넣어요.
  *   분류·결제수단 화면에서는 '설정' 분류 표·결제수단 표와 '앱 가져오기' 변환 규칙(AD:AG, AQ:AS)에 써요.
  *   지출 대분류 칸이 모자라면 목록·드롭다운·연간 보고서 줄·예산 합계 수식도 함께 한 칸 늘려요.
  * - 바꾼 뒤에는 배포 > 배포 관리 > 수정 > 새 버전으로 다시 배포해 주세요.
@@ -28,7 +29,7 @@ function doPost(e) {
   if (!expected || body.key !== expected) return admOut_({ ok: false, error: 'unauthorized' });
   var lock = LockService.getScriptLock();
   try {
-    if (['ping', 'history', 'vals', 'ledgerList', 'accounts', 'manualOpen', 'year', 'cats'].indexOf(body.action) < 0) lock.waitLock(30000);
+    if (['ping', 'history', 'vals', 'ledgerList', 'accounts', 'manualOpen', 'year', 'cats', 'duesCheck'].indexOf(body.action) < 0) lock.waitLock(30000);
     var ss = SpreadsheetApp.getActiveSpreadsheet();
     var res;
     switch (body.action) {
@@ -57,6 +58,8 @@ function doPost(e) {
       case 'folioMap': res = admFolioMap_(ss, body); break;
       case 'settle': res = admSettle_(ss, body, false); break;
       case 'settleInsert': res = admSettle_(ss, body, true); break;
+      case 'duesCheck': res = admDuesCheck_(ss, body); break;
+      case 'duesInterest': res = admDuesInterest_(ss, body); break;
       case 'fixedList': res = admFixedMonth_(ss, body.month, function () { return admFixedList_(ss); }); break;
       case 'fixedSave': res = admFixedMonth_(ss, body.month, function () { return admFixedSave_(ss, body); }); break;
       case 'fixedInsert': res = admFixedMonth_(ss, body.month, function () { return admFixedInsert_(ss); }); break;
@@ -573,6 +576,46 @@ function admSettle_(ss, body, doInsert) {
   SpreadsheetApp.flush();
   var again = admSettleAll_(ss);
   return { ok: true, names: again.names, target: again.target, cur: again.cur, months: again.months.map(strip), done: { id: id, month: m.month, start: put.start, end: put.end, count: m.lines.length, sums: put.sums } };
+}
+
+// ---------- 회비 통장 이자 ----------
+// 통장의 지금 총액 − 가계부의 회비 합계 = 아직 안 적은 이자. '이자' 회비의 보관 계좌에 있는 회비를 모두 더해 비교해요.
+function admDuesCheck_(ss, body) {
+  var total = admNum_(body.total);
+  if (total == null || !isFinite(total) || total < 0) return { ok: false, error: '통장에 있는 총액을 숫자로 적어 주세요' };
+  total = Math.round(total);
+  var tz = admTz_(ss), today = Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd');
+  var all = ss.getSheetByName('회비 관리').getRange('B9:I23').getValues().filter(function (v) { return v[0] !== ''; });
+  var int = all.filter(function (v) { return String(v[0]).trim() === '이자'; })[0];
+  if (!int || !int[1]) return { ok: false, error: "회비 관리 탭에 '이자' 회비와 보관 계좌가 있어야 해요" };
+  var account = String(int[1]), bal = {};
+  all.forEach(function (v) { if (String(v[1]) === account) bal[v[0]] = Number(v[7]) || 0; });
+  // 현재 잔액에는 미리 넣어 둔 앞날 내역도 들어 있어서 오늘까지만 남김. 마지막으로 이자를 적은 날도 찾음
+  var last = admLedgerLast_(ss), since = '';
+  if (last >= ADM.L_FIRST) ss.getSheetByName(ADM.LEDGER).getRange(ADM.L_FIRST, 2, last - ADM.L_FIRST + 1, 20).getValues().forEach(function (v) {   // B:U
+    if (!(v[9] in bal)) return;
+    var d = admYmd_(v[0], tz);
+    if (d > today) bal[v[9]] -= Number(v[19]) || 0;
+    else if (v[9] === int[0] && v[1] === '수입' && d > since) since = d;
+  });
+  var items = Object.keys(bal).map(function (k) { return { name: k, balance: Math.round(bal[k]) }; });
+  var sum = items.reduce(function (s, x) { return s + x.balance; }, 0), diff = total - sum;
+  // 금리와 지난 날수로 어림한 이자(세금 15.4% 뺌)보다 훨씬 크면 빠진 내역이 있을 수 있어 알려 줌
+  var acc = ss.getSheetByName('설정').getRange('B38:H67').getValues().filter(function (v) { return v[0] === account; })[0];
+  var rate = acc && typeof acc[6] === 'number' ? acc[6] : 0, guess = null;
+  if (rate > 0 && since) guess = Math.round(Math.max(sum, 0) * rate * 0.846 * Math.max(0, (admDateIn_(today) - admDateIn_(since)) / 864e5) / 365);
+  return { ok: true, account: account, total: total, sum: sum, diff: diff, items: items, since: since, guess: guess, big: guess != null && diff > guess * 1.5 + 1000, today: today };
+}
+function admDuesInterest_(ss, body) {
+  var c = admDuesCheck_(ss, body);
+  if (!c.ok) return c;
+  if (c.diff !== Number(body.diff)) return { ok: false, error: '그사이 회비 잔액이 바뀌었어요. 새로 계산한 이자를 확인해 주세요', check: c };
+  if (c.diff <= 0) return { ok: false, error: '새로 적을 이자가 없어요', check: c };
+  var line = [admDateIn_(c.today), '수입', '금융소득', '이자', '회비 통장 이자', c.diff, '', '', c.account, '이자', '통장 총액 ' + c.total.toLocaleString() + '원에서 계산'];
+  var id = admBatchId_(ss), put = admAppend_(ss, [line], id, '회비 통장 이자', 1, 0, 0);
+  if (!put.ok) return put;
+  admDashCacheClear_();
+  return { ok: true, id: id, diff: c.diff, total: c.total };
 }
 
 // ---------- 조회 연도 ----------
