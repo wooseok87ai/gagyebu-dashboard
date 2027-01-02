@@ -464,6 +464,47 @@
       return n > 0 ? pre + copyAmt(n, d + '원', '금액', 'inline') : m;
     });
   }
+  // 달별 정산금 { 'yyyy-MM': { surplus: { 이름: 금액 }, sent } }. 예전 스크립트는 조회 연도 표만 보내 줘요
+  function settleHistory() {
+    var st = state.data.settle || {}, out = {};
+    if (st.history) return st.history;
+    var ser = (st.monthly && st.monthly.series) || {}, sent = ser['실제 보낸 추가저축'] || [];
+    Object.keys(ser).forEach(function (k) {
+      var m = k.match(/^(.+) 잉여금$/); if (!m) return;
+      ser[k].forEach(function (v, i) {
+        if (v == null) return;
+        var ym = state.data.year + '-' + ('0' + (i + 1)).slice(-2);
+        (out[ym] = out[ym] || { surplus: {}, sent: sent[i] || 0 }).surplus[m[1]] = v;
+      });
+    });
+    Object.keys(out).forEach(function (ym) { var h = out[ym]; if (!h.sent && !Object.keys(h.surplus).some(function (p) { return h.surplus[p]; })) delete out[ym]; });
+    return out;
+  }
+  function pastSettleCard() {
+    var st = state.data.settle || {}, hist = settleHistory(), yms = Object.keys(hist).sort().reverse();
+    if (!yms.length) return '';
+    var ym = state.pastYm;
+    if (!hist[ym]) ym = yms.filter(function (k) { return k < st.month; })[0] || yms[0];
+    var y = ym.slice(0, 4), h = hist[ym];
+    var years = yms.map(function (k) { return k.slice(0, 4); }).filter(function (v, i, a) { return a.indexOf(v) === i; });
+    var opt = function (v, label, on) { return '<option value="' + esc(v) + '"' + (on ? ' selected' : '') + '>' + esc(label) + '</option>'; };
+    var names = Object.keys(h.surplus), neg = 0, pos = 0;
+    names.forEach(function (p) { var v = h.surplus[p]; if (v < 0) neg -= v; else pos += v; });
+    // 모자란 쪽은 다른 쪽 잉여금으로 채우고 남은 돈만 보내요 (시트 정산 탭과 같은 규칙)
+    var total = pos - neg, cards = names.map(function (p) {
+      var v = h.surplus[p], send = v > 0 ? Math.max(0, v - neg) : 0, fill = Math.min(neg, pos);
+      return '<div class="person"><div style="font-size:13px;font-weight:700">' + esc(p) + '</div><div style="font-size:18px;font-weight:700;margin:2px 0">' + won(send) + '</div>' +
+        (neg && fill ? line(v < 0 ? '채워 받은 돈' : '채워 준 돈', won(fill)) : '') + '</div>';
+    }).join('');
+    return '<section class="card" style="gap:12px"><div class="row"><h2>지난 정산금</h2><div style="display:flex;gap:6px">' +
+      '<select class="chip" data-act="pastyear" aria-label="지난 정산 연도">' + years.map(function (v) { return opt(v, v + '년', v === y); }).join('') + '</select>' +
+      '<select class="chip" data-act="pastmonth" aria-label="지난 정산 달">' + yms.filter(function (k) { return k.slice(0, 4) === y; }).map(function (k) { return opt(k, Number(k.slice(5)) + '월', k === ym); }).join('') + '</select></div></div>' +
+      '<div class="grid2" style="gap:8px">' + cards + '</div>' +
+      '<div class="dark"><span class="label" style="font-size:13px">추가저축 합계</span><span style="font-size:20px;font-weight:700">' + won(Math.max(0, total)) + '원</span></div>' +
+      (total < 0 ? '<p class="note" style="margin:0">둘 합쳐 ' + won(-total) + '원 부족했어요.</p>' : '') +
+      '<div class="row muted"><span>실제 보낸 추가저축</span><span style="font-weight:700;color:#1F2328">' + won(h.sent) + '원</span></div>' +
+      (st.history ? '' : '<p class="note" style="margin:0">다른 연도는 시트의 대시보드 스크립트를 새로 바꾸면 보여요.</p>') + '</section>';
+  }
   function viewSplit() {
     var d = state.data, st = d.settle || {}, du = d.dues || {};
     var people = (st.people || []).filter(function (p) { return p.name !== '합계'; });
@@ -500,7 +541,7 @@
       '<section class="card" style="gap:12px"><div class="row"><h2>' + (st.month ? esc(ymLabel(st.month)) + ' 정산' : '정산') + '</h2><span class="muted">시트 정산 탭 기준</span></div>' +
       (cards ? '<div class="grid2" style="gap:8px">' + cards + '</div>' : '<p class="note">정산 결과가 없어요.</p>') +
       (tot ? '<div class="dark"><span class="label" style="font-size:13px">추가저축계좌로' + (st.target ? '<br><span style="font-size:11px">' + esc(st.target) + '</span>' : '') + '</span><span style="font-size:20px;font-weight:700">' + (tot.toSave > 0 ? copyAmt(tot.toSave, won(tot.toSave) + '원', '추가저축 합계') : won(tot.toSave) + '원') + '</span></div>' : '') +
-      (st.summary ? '<p class="note" style="margin:0">' + sumHtml + '</p>' : '') + (/data-act="copy"/.test(cards + sumHtml) ? '<p class="note" style="margin:0">금액을 누르면 숫자만 복사돼요.</p>' : '') + surplusRows + '</section>' +
+      (st.summary ? '<p class="note" style="margin:0">' + sumHtml + '</p>' : '') + (/data-act="copy"/.test(cards + sumHtml) ? '<p class="note" style="margin:0">금액을 누르면 숫자만 복사돼요.</p>' : '') + surplusRows + '</section>' + pastSettleCard() +
       '<section class="card" style="gap:0;padding-bottom:4px"><div class="row"><h2>회비 잔액</h2><span class="muted">합계 ' + won(du.total || 0) + '</span></div>' + (dues || '<p class="note">회비가 없어요.</p>') + '</section>';
   }
   function line(a, b) { return '<div class="line"><span>' + esc(a) + '</span><span>' + b + '</span></div>'; }
@@ -646,6 +687,12 @@
     if (e.target.hasAttribute('data-adm') && window.Admin && Admin.change(e.target)) return;
     if (window.PC && PC.change(e.target)) return;
     if (e.target.getAttribute('data-act') === 'month') { state.month = e.target.value; render(); }
+    if (e.target.getAttribute('data-act') === 'pastmonth') { state.pastYm = e.target.value; render(); }
+    if (e.target.getAttribute('data-act') === 'pastyear') {
+      var py = e.target.value, yms = Object.keys(settleHistory()).sort().reverse().filter(function (k) { return k.slice(0, 4) === py; });
+      var want = py + app.querySelector('[data-act="pastmonth"]').value.slice(4);
+      state.pastYm = yms.indexOf(want) >= 0 ? want : yms[0]; render();
+    }
     if (e.target.getAttribute('data-act') === 'year') {
       var y = e.target.value, cur = state.month || state.data.ledger.latestMonth;
       var inY = availableMonths().filter(function (k) { return k.slice(0, 4) === y; });
