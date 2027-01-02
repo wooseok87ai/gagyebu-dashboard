@@ -331,10 +331,11 @@ function dashYearlyGroups_(ss, tz, assets) {
     var hr = dashFindRow_(head, '날짜');
     var H = head[hr].map(function (x) { return String(x).replace(/\n/g, '').trim(); });
     var cD = H.indexOf('날짜'), cG = H.indexOf('금액'), cJ = H.indexOf('입금 계좌'), cP = H.indexOf('실제 출금 계좌');
+    var cT = H.indexOf('구분'), cE = H.indexOf('소분류'), cK = H.indexOf('연결(부채·회비)');
     if (cD < 0 || cG < 0 || cJ < 0 || cP < 0) throw new Error('가계부 기록 열(날짜·금액·입금 계좌·실제 출금 계좌)을 찾지 못했어요');
     var n = lg.getLastRow() - hr - 1;
     var rows = n > 0 ? lg.getRange(hr + 2, 1, n, 22).getValues() : [];
-    var flows = rows.map(function (x) { return { d: dashStr_(x[cD], tz), g: dashNum_(x[cG]), inn: String(x[cJ]).trim(), out: String(x[cP]).trim() }; })
+    var flows = rows.map(function (x) { return { d: dashStr_(x[cD], tz), g: dashNum_(x[cG]), inn: String(x[cJ]).trim(), out: String(x[cP]).trim(), type: String(x[cT]).trim(), sub: String(x[cE]).trim(), link: String(x[cK]).trim() }; })
       .filter(function (x) { return x.d && x.g; });
     function balanceAt(a, d) {
       var from = d0, bal = a.start, best = '';
@@ -368,8 +369,64 @@ function dashYearlyGroups_(ss, tz, assets) {
         };
       }
     } catch (e2) { assets.accountsError = String(e2 && e2.message || e2); }
+    // 자산 구성 추이용: 조회 연도의 마지막 월말까지 최근 12개월 (작년 달 포함)
+    try {
+      if (cT < 0 || cE < 0 || cK < 0) throw new Error('가계부 기록 열(구분·소분류·연결)을 찾지 못했어요');
+      assets.trend = dashTrend_(assets.monthly, accts, balanceAt, dashDebtAt_(ss, tz, flows, String(sv[dashFindRow_(sv, '대출 이자 소분류')][2]).trim()), sy);
+    } catch (e3) { assets.trendError = String(e3 && e3.message || e3); }
   } catch (err) { assets.yearlyGroupsError = String(err && err.message || err); }
   return assets;
+}
+
+/* ---------- 최근 12개월 자산 구성 ----------
+   '월별 자산 성장'에 있는 달은 시트 값을 그대로 쓰고, 그 앞 달(작년)만 같은 방법으로 계산한다. 시작 연도보다 앞은 넣지 않는다. */
+function dashTrend_(mo, accts, balanceAt, debtAt, startYear) {
+  var tot = mo && mo.series && mo.series['총자산'], li = -1;
+  if (!tot) return null;
+  tot.forEach(function (v, i) { if (v != null) li = i; });
+  if (li < 0) return null;
+  var y = Number(mo.dates[li].slice(0, 4)), m = Number(mo.dates[li].slice(5, 7)), dates = [];
+  for (var k = 11; k >= 0; k--) {
+    var e = new Date(Date.UTC(y, m - k, 0)).toISOString().slice(0, 10); // m-k월의 마지막 날
+    if (Number(e.slice(0, 4)) >= startYear) dates.push(e);
+  }
+  var names = [];
+  for (var nm in mo.series) { if (nm === '총자산') break; names.push(nm); }
+  accts.forEach(function (a) { if (names.indexOf(a.group) < 0) names.push(a.group); });
+  var series = {};
+  names.concat(['총자산', '부채', '순자산']).forEach(function (n) { series[n] = []; });
+  dates.forEach(function (d) {
+    var at = mo.dates.indexOf(d), sum = 0, g = {};
+    if (at < 0 || tot[at] == null) accts.forEach(function (a) { g[a.group] = (g[a.group] || 0) + balanceAt(a, d).bal; });
+    else names.forEach(function (n) { g[n] = (mo.series[n] || [])[at] || 0; });
+    names.forEach(function (n) { var v = Math.round(g[n] || 0); series[n].push(v); sum += v; });
+    var debt = at >= 0 && tot[at] != null ? (mo.series['부채'] || [])[at] || 0 : Math.round(debtAt(d));
+    series['총자산'].push(sum); series['부채'].push(debt); series['순자산'].push(sum - debt);
+  });
+  return { dates: dates, series: series };
+}
+
+/** 어느 날의 부채 합계. 부채 관리 '부채별 월말 잔액'과 같은 계산 (이자 지출은 빼고 원금 상환만 줄인다) */
+function dashDebtAt_(ss, tz, flows, interestSub) {
+  var sh = dashSheet_(ss, DASH_SHEETS.debt);
+  var v = sh.getRange(1, 1, Math.min(sh.getLastRow(), 60), 20).getValues();
+  var hr = dashFindRow_(v, '부채명');
+  if (hr < 0) throw new Error('부채 관리 표(부채명)를 찾지 못했어요');
+  // B 부채명, F 대출 원금, I 시작일, L 잔액 기준일, M 기준일 잔액
+  var list = dashReadTable_(v, hr, { name: 1, principal: 5, start: 8, baseDate: 11, base: 12 }).map(function (r) {
+    var s = dashStr_(r.start, tz);
+    return { name: String(r.name).trim(), start: s, from: dashStr_(r.baseDate, tz) || s, base: r.base === '' ? dashNum_(r.principal) : dashNum_(r.base) };
+  });
+  return function (d) {
+    return list.reduce(function (t, x) {
+      if (d < x.start) return t;
+      var paid = 0;
+      flows.forEach(function (f) {
+        if (f.link === x.name && f.d > x.from && f.d <= d && (f.type === '부채상환' || (f.type === '지출' && f.sub !== interestSub))) paid += f.g;
+      });
+      return t + Math.max(0, x.base - paid);
+    }, 0);
+  };
 }
 
 /* ---------- 투자금 관리 ---------- */
