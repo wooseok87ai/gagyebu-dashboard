@@ -586,9 +586,9 @@ function admDuesCheck_(ss, body) {
   total = Math.round(total);
   var tz = admTz_(ss), today = Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd');
   var all = ss.getSheetByName('회비 관리').getRange('B9:I23').getValues().filter(function (v) { return v[0] !== ''; });
-  var int = all.filter(function (v) { return String(v[0]).trim() === '이자'; })[0];
-  if (!int || !int[1]) return { ok: false, error: "회비 관리 탭에 '이자' 회비와 보관 계좌가 있어야 해요" };
-  var account = String(int[1]), bal = {};
+  var intDue = all.filter(function (v) { return String(v[0]).trim() === '이자'; })[0];
+  if (!intDue || !intDue[1]) return { ok: false, error: "회비 관리 탭에 '이자' 회비와 보관 계좌가 있어야 해요" };
+  var account = String(intDue[1]), bal = {};
   all.forEach(function (v) { if (String(v[1]) === account) bal[v[0]] = Number(v[7]) || 0; });
   // 현재 잔액에는 미리 넣어 둔 앞날 내역도 들어 있어서 오늘까지만 남김. 마지막으로 이자를 적은 날도 찾음
   var last = admLedgerLast_(ss), since = '';
@@ -596,7 +596,7 @@ function admDuesCheck_(ss, body) {
     if (!(v[9] in bal)) return;
     var d = admYmd_(v[0], tz);
     if (d > today) bal[v[9]] -= Number(v[19]) || 0;
-    else if (v[9] === int[0] && v[1] === '수입' && d > since) since = d;
+    else if (v[9] === intDue[0] && v[1] === '수입' && d > since) since = d;
   });
   var items = Object.keys(bal).map(function (k) { return { name: k, balance: Math.round(bal[k]) }; });
   var sum = items.reduce(function (s, x) { return s + x.balance; }, 0), diff = total - sum;
