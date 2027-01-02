@@ -320,3 +320,15 @@ main.wide .lc .tip{flex-direction:column;align-items:flex-start;gap:2px}
 .dues-int .field{width:200px}
 .dues-int .field input{height:40px;width:100%}
 .dues-int .line{display:flex;justify-content:space-between;gap:12px;max-width:420px;font-size:13px}
+
+/* 월 예산 */
+.track.bud{display:block;height:8px;border-radius:4px;background:#EEF0F3;overflow:hidden}
+.track.bud i{display:block;height:100%;background:#EA7A2C;border-radius:4px}
+.track.bud.over i{background:#D92D20}
+.bud-big{font-size:24px}
+.budrow{display:flex;flex-direction:column;gap:5px;padding:9px 0;font-size:13px}
+.budrow+.budrow{border-top:1px solid #F0F1F3}
+.budmore{min-height:40px;display:flex;align-items:center;justify-content:center;font-size:12px;color:#4B5563}
+.budgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:4px 28px}
+.budgrid .budrow+.budrow{border-top:0}
+.btnlink{display:inline-flex;align-items:center;text-decoration:none}
