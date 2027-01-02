@@ -206,7 +206,7 @@
     var re = ser['부동산'] ? (ser['부동산'][li] || 0) : 0;
     var save = Ys.saving - Ys.fromSavings;
     var iv = d.invest && d.invest.kpi || {};
-    var kpis = '<div class="pc-kpis five">' +
+    var kpis = '<div class="pc-kpis five roofed">' +
       kpi('순자산', man(netNow) + '원', '올해 ' + sgn(netYear) + (net[0] ? ' (' + sgn(netYear / net[0], pct1) + ')' : '') + ' · 지난달보다 ' + sgn(netMom), upc(netYear)) +
       kpi('총자산', man(total), re ? '부동산 ' + man(re) + ' 빼면 ' + man(total - re) : '') +
       kpi('부채', '<span class="debt-c">' + man(debt) + '</span>', (kp['부채'] && kp['부채'].note) || '') +

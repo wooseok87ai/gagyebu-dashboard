@@ -1,0 +1,117 @@
+/* 아이콘(분홍 돼지집)에 맞춘 색과 모양. style.css 다음에 불러와요.
+   새 화면을 만들 때는 아래 변수를 쓰면 같은 디자인이 돼요.
+   숫자·그래프 색(늘어남 빨강, 줄어듦·부채 파랑, 수입 초록, 지출 주황, 자산 구분 색)은 style.css 그대로예요. */
+:root{
+  --bg:#FFF5F8;          /* 화면 배경 */
+  --ink:#5B2333;         /* 제목, 누르는 버튼, 고른 칩 */
+  --ink-soft:#6B4450;    /* 설명 글 */
+  --line:#F3B3C6;        /* 카드 테두리 */
+  --line-strong:#E26D8F; /* 돼지집 테두리, 보조 버튼 */
+  --rule:#FBDDE6;        /* 카드 안 구분선 */
+  --fill:#F9C3D2;        /* 합계 상자, 고른 메뉴 */
+  --fill-soft:#FFF0F4;   /* 카드 안 연한 칸 */
+  --track:#FBE3EA;       /* 막대 바탕 */
+  --roof:#F9A8C0
+}
+html,body,main.peek{background:var(--bg)}
+h1,h2,.brand b,.catname,.acc-form .form-grid b{color:var(--ink)}
+.sub,.adm-sub,.muted,.label,.note,.tile span,.tile small{color:var(--ink-soft)}
+.iconbtn{color:var(--ink)}
+.top h1{display:flex;align-items:center;gap:8px}
+.top h1::before{content:"";flex:none;width:30px;height:25px;background:url(icons/pig.svg) center/contain no-repeat}
+
+/* 카드 */
+.card,.tile,.tbl-wrap{border:2px solid var(--line);border-radius:20px}
+.card.donecard{border-color:#86EFAC}
+.tile[aria-pressed="true"]{border-color:var(--ink)}
+.tile.warn{border-color:#F59E0B}
+.tile.warn[aria-pressed="true"]{border-color:#B45309}
+.person,.acc-form .fixbox{background:var(--fill-soft)}
+.dark{background:var(--fill);color:var(--ink);border:2px solid var(--line-strong)}
+.dark .label{color:var(--ink)}
+.seg,.bar,.progress,.catrow .track,.track.bud{background:var(--track)}
+.seg button{color:var(--ink-soft)}
+.seg button[aria-pressed="true"]{color:var(--ink)}
+.progress span{background:var(--line-strong)}
+.item,.divider,.due,.todo,.pc-tbl td,.tbl td,.tbl th,.pc-tbl tr.sum td,.tbl tr.sum td,.pc-heat tr.sum td,.dues-int,.budrow+.budrow{border-color:var(--rule)}
+.pc-tbl tr.debt td{border-top-color:var(--rule)}
+.pc-tbl tr.grp td,.pc-acct tr.grp td.l,.tbl.vals tr.sec td{background:var(--fill-soft)}
+.skeleton{background-image:linear-gradient(90deg,var(--track),var(--fill-soft),var(--track))}
+
+/* 순자산 카드 = 지붕 달린 돼지집 */
+.hero,.pc-kpis.roofed>.card:first-child{--h:78px;--f:74px;position:relative;border:3px solid var(--line-strong);border-top:0;border-radius:0 0 14px 14px;margin-top:var(--h)}
+.hero::before,.hero::after,.pc-kpis.roofed>.card:first-child::before,.pc-kpis.roofed>.card:first-child::after{content:"";position:absolute;left:-3px;right:-3px;top:calc(-1*var(--h));height:calc(var(--h) + .5px);pointer-events:none}
+.hero::before,.pc-kpis.roofed>.card:first-child::before{background:var(--line-strong);clip-path:polygon(50% 0,100% 100%,0 100%)}
+.hero::after,.pc-kpis.roofed>.card:first-child::after{background:url(icons/pig-face.svg) center bottom 6px/var(--f) auto no-repeat var(--roof);clip-path:polygon(50% 3.4px,calc(100% - 7.5px) 100%,7.5px 100%)}
+.hero .tail{position:absolute;right:-19px;bottom:22px;width:22px;height:17px;background:url(icons/pig-tail.svg) center/contain no-repeat}
+.pc-kpis.roofed>.card:first-child{--h:54px;--f:56px}
+.pc-kpis.roofed>.card:not(:first-child){margin-top:54px}
+
+/* 기다릴 때·비었을 때 */
+.pigcard{align-items:center;text-align:center;gap:6px;padding:34px 18px}
+.pigcard::before{content:"";width:150px;height:122px;margin-bottom:8px;background:url(icons/pig.svg) center/contain no-repeat}
+.pigcard.sleep::before{width:104px;height:85px;background-image:url(icons/pig-sleep.svg)}
+.pigcard b{font-size:16px;color:var(--ink)}
+.pigcard>span{font-size:13px;line-height:1.5;color:var(--ink-soft)}
+.pigcard .dots{display:flex;gap:6px;margin-top:8px}
+.dots i{width:8px;height:8px;border-radius:4px;background:var(--line-strong);animation:pigdot 1.2s infinite}
+.dots i:nth-child(2){animation-delay:.2s}.dots i:nth-child(3){animation-delay:.4s}
+@keyframes pigdot{0%,60%,100%{opacity:.25}30%{opacity:1}}
+@media (prefers-reduced-motion:reduce){.dots i{animation:none}}
+.tbl .empty{color:var(--ink-soft)}
+.tbl .empty::before{content:"";display:block;width:64px;height:52px;margin:0 auto 8px;background:url(icons/pig-sleep.svg) center/contain no-repeat}
+
+/* 버튼·칩·입력 칸 */
+.btn{background:var(--ink)}
+.btn.ghost{background:#FFFFFF;color:var(--ink);border:2px solid var(--line-strong)}
+.btn:disabled{background:#F3DCE3;color:#8A6672}
+.btn.ghost:disabled{background:#FFFFFF;border-color:var(--line)}
+.btn.danger{border-color:#DC2626;color:#B91C1C}
+.chip{border:2px solid var(--line);color:var(--ink)}
+.chip[aria-pressed="true"]{background:var(--ink);border-color:var(--ink)}
+select.chip{background-color:var(--ink);border-color:var(--ink);color:#FFFFFF}
+.chip.tog[aria-pressed="true"]{background:#FFE4EC;border-color:var(--line-strong);color:var(--ink)}
+.chip.addsub{color:var(--ink-soft)}
+.field input,.cell-in,.cell-sel.plain{border-color:#DDA9B8}
+.cell-in:focus,.cell-sel:focus,.field input:focus{outline:2px solid var(--ink);outline-offset:-1px;border-color:transparent}
+.folio-link{border:2px solid var(--line-strong);color:var(--ink)}
+.todo a,.note a,.linkbtn{color:#8A2947}
+.toast{background:var(--ink)}
+
+/* 아래 탭 */
+.tabs{border-top:2px solid var(--line)}
+.tabs a{color:#7D5A65}
+.tabs a[aria-current="page"]{color:var(--ink)}
+.tabs a[aria-current="page"] svg{stroke:#B83E63}
+.tabs a[data-tab="home"][aria-current="page"] svg{fill:var(--roof)}
+
+/* PC 왼쪽 메뉴와 관리 화면 */
+.side{border-right:2px solid var(--line)}
+.side-item{color:var(--ink)}
+a.side-item:hover{background:var(--fill-soft)}
+.side-item[aria-current="page"],a.side-item[aria-current="page"]:hover{background:var(--fill)}
+.side-sub{border-color:var(--line)}
+.side-sub a{color:var(--ink-soft)}
+.side-sub a[aria-current="page"]{color:var(--ink)}
+.brand span,.side-foot{color:var(--ink-soft)}
+.steps li.now{color:var(--ink)}
+.steps li.now .num{background:var(--ink);border-color:var(--ink)}
+.drop{border:3px dashed var(--line-strong);border-radius:20px}
+.drop:hover,.drop.over{border-color:var(--ink);background:var(--fill-soft)}
+.drop svg{display:none}
+.drop::before{content:"";width:96px;height:79px;margin-bottom:4px;background:url(icons/pig.svg) center/contain no-repeat}
+.adm-foot{border:2px solid var(--line-strong);border-radius:20px}
+.folio-line{border:2px solid var(--line)}
+.csteps button{border:2px solid var(--line);border-radius:20px;color:var(--ink)}
+.csteps button[aria-current]{border-color:var(--ink)}
+.csteps small{color:var(--ink-soft)}
+.csteps li:not(.done):not(.part) .num{background:var(--track);color:var(--ink)}
+/* 카드 안에 든 표는 테두리를 겹치지 않게 */
+.card .tbl-wrap{border:0;border-radius:0}
+
+/* 조금 좁은 PC 창: 표가 카드 테두리 밖으로 나가지 않게 칸 수를 줄임 */
+@media (max-width:1279px){
+  .pc-grid.g21{grid-template-columns:minmax(0,1fr)}
+  .pc-grid.g111,.pc-grid.g111w,.pc-grid.g211{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .pc-kpis.five .pc-big{font-size:20px}
+}
