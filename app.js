@@ -872,6 +872,13 @@
     history.replaceState(null, '', location.pathname + '#home');
   })();
 
+  // 휴대폰에서 앱을 켜면 입력 화면부터. 이미 설치한 앱은 시작 주소(#home)가 안 바뀌므로 여기서 옮김. 새로고침이면 보던 화면 그대로
+  (function startOnEntry() {
+    var nav = (performance.getEntriesByType && performance.getEntriesByType('navigation')[0]) || {};
+    if (nav.type === 'reload' || (window.Admin && Admin.wide()) || ['', '#', '#home'].indexOf(location.hash) < 0) return;
+    history.replaceState(null, '', location.pathname + '#add');
+  })();
+
   if (window.PC) PC.init({ bud: { of: budgetOf, total: budTotal, row: budRow, other: budOther, left: budLeft }, FOLIO: FOLIO, dueName: dueName, savingItem: savingItem, state: state, esc: esc, man: man, josa: josa, ymLabel: ymLabel, render: render, copyAmt: copyAmt, settleText: settleText, num: function (v) { return typeof v === 'number' ? v : Number(String(v || 0).replace(/[^0-9.-]/g, '')) || 0; }, isAdmin: function () { return !!(window.Admin && Admin.isAdmin()); } });
   if (window.Admin) Admin.init({ conf: function () { return state.conf; }, data: function () { return state.data; }, render: render, refresh: refresh, esc: esc, closeSetup: function () { setupOpen = false; } });
   Entry.init({ conf: function () { return state.conf; }, esc: esc, wide: function () { return !!(window.Admin && Admin.wide()); }, saved: function () { if (window.Admin) Admin.touched(); } });
