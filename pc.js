@@ -273,8 +273,8 @@
       var lym = last.slice(0, 7);
       // 25일 전에는 지난달까지 들어 있으면 된 것으로 봄
       var dm = now.getDate() >= 25 ? now : new Date(now.getFullYear(), now.getMonth(), 0), dueYm = dm.getFullYear() + '-' + ('0' + (dm.getMonth() + 1)).slice(-2);
-      if (lym < dueYm) items.push(['warn', Number(dueYm.slice(5)) + '월 가계부를 아직 안 올렸어요', '마지막 내역: ' + Number(last.slice(5, 7)) + '월 ' + Number(last.slice(8)) + '일', admin ? ['#upload', '가계부 올리기'] : null]);
-      else items.push(['ok', '가계부는 ' + Number(last.slice(5, 7)) + '월 ' + Number(last.slice(8)) + '일까지 들어 있어요', '', admin ? ['#upload', '더 올리기'] : null]);
+      if (lym < dueYm) items.push(['warn', Number(dueYm.slice(5)) + '월 사용내역이 아직 없어요', '마지막 내역: ' + Number(last.slice(5, 7)) + '월 ' + Number(last.slice(8)) + '일', ['#add', '입력하기']]);
+      else items.push(['ok', '가계부는 ' + Number(last.slice(5, 7)) + '월 ' + Number(last.slice(8)) + '일까지 들어 있어요', '', ['#add', '더 입력하기']]);
     }
     // 지난달 말 평가액
     var pe = new Date(now.getFullYear(), now.getMonth(), 0), peS = pe.getFullYear() + '-' + ('0' + (pe.getMonth() + 1)).slice(-2) + '-' + ('0' + pe.getDate()).slice(-2);

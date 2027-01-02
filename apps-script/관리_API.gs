@@ -2,7 +2,7 @@
  * 뿡이네 한눈에 · PC 관리 모드 API (1단계: 가계부 올리기 · 되돌리기 / 2단계: 월말 평가액 · 정산 · 고정 내역 / 3단계: 가계부 내역 · 계좌·자산)
  * - 대시보드_API.gs 와 같은 Apps Script 프로젝트에 새 파일로 붙여 넣으세요.
  * - 관리자 키: setupAdminKey 함수를 한 번 실행하면 스크립트 속성 ADMIN_KEY 를 만들고 로그에 보여 줘요.
- *   이 키는 우석 PC에만 넣어 주세요. 휴대폰의 보기 키(DASH_KEY)로는 시트를 바꿀 수 없어요.
+ *   이 키는 우석 PC에만 넣어 주세요. 휴대폰의 접속 키(DASH_KEY)로는 '사용내역 입력' 메뉴로 적은 줄만 넣고 고치고 지울 수 있어요.
  * - 시트에 쓰는 곳: '앱 가져오기' B5:I (붙여넣기 칸)와 고친 칸, '가계부 기록' B:L + M(올린 묶음),
  *   '앱 기록' 탭(없으면 새로 만듦), '투자금 관리' 평가액 기록 T:W, '고정 내역' B:M 입력 칸.
  *   설정 화면에서 조회 연도를 바꾸면 '설정' 조회 연도 칸에 쓰고 '정산' E4(직접 지정)를 비워요. 수식 칸은 건드리지 않아요.
@@ -12,6 +12,7 @@
  *   분류·결제수단 화면에서는 '설정' 분류 표·결제수단 표와 '앱 가져오기' 변환 규칙(AD:AG, AQ:AS)에 써요.
  *   예산 탭에서는 '설정' 지출 분류 표의 월 예산 줄(86행)에 써요.
  *   지출 대분류 칸이 모자라면 목록·드롭다운·연간 보고서 줄·예산 합계 수식도 함께 한 칸 늘려요.
+ *   사용내역 입력 화면에서는 '가계부 기록' B:L 에 쓰고 M열에 'w-…' 표시를 남겨요. 회비로 쓴 지출은 환급 이체 줄도 함께 넣고 고치고 지워요.
  *   회비·부채·원금 화면에서는 '회비 관리' B:F, '부채 관리' B:M, '투자금 관리' B·E 의 입력 칸(9~23행)에만 써요.
  * - 바꾼 뒤에는 배포 > 배포 관리 > 수정 > 새 버전으로 다시 배포해 주세요.
  */
@@ -29,11 +30,12 @@ var ADM_LOG_HEAD = ['묶음', '올린 때', '파일', '앱 내역', '자동 추�
 function doPost(e) {
   var body;
   try { body = JSON.parse((e && e.postData && e.postData.contents) || '{}'); } catch (err) { return admOut_({ ok: false, error: '요청을 읽지 못했어요' }); }
-  var expected = PropertiesService.getScriptProperties().getProperty('ADMIN_KEY');
-  if (!expected || body.key !== expected) return admOut_({ ok: false, error: 'unauthorized' });
+  var props = PropertiesService.getScriptProperties(), expected = props.getProperty('ADMIN_KEY'), view = props.getProperty('DASH_KEY');
+  var entry = ['entryOpen', 'entrySave'].indexOf(body.action) >= 0;   // 접속 키로는 사용내역 입력만 할 수 있음
+  if (!(expected && body.key === expected) && !(entry && view && body.key === view)) return admOut_({ ok: false, error: 'unauthorized' });
   var lock = LockService.getScriptLock();
   try {
-    if (['ping', 'history', 'vals', 'ledgerList', 'accounts', 'manualOpen', 'year', 'cats', 'duesCheck', 'plans'].indexOf(body.action) < 0) lock.waitLock(30000);
+    if (['ping', 'history', 'vals', 'ledgerList', 'accounts', 'manualOpen', 'year', 'cats', 'duesCheck', 'plans', 'entryOpen'].indexOf(body.action) < 0) lock.waitLock(30000);
     var ss = SpreadsheetApp.getActiveSpreadsheet();
     var res;
     switch (body.action) {
@@ -42,6 +44,8 @@ function doPost(e) {
       case 'insert': res = admInsert_(ss, body); break;
       case 'manualOpen': res = admManualOpen_(ss); break;
       case 'manualInsert': res = admManualInsert_(ss, body); break;
+      case 'entryOpen': res = admEntryOpen_(ss); break;
+      case 'entrySave': res = admEntrySave_(ss, body); break;
       case 'cancel': admClearImport_(ss); PropertiesService.getScriptProperties().deleteProperty('ADM_PENDING'); res = { ok: true }; break;
       case 'history': res = admHistory_(ss); break;
       case 'undo': res = admUndo_(ss, body); break;
@@ -352,6 +356,96 @@ function admManualInsert_(ss, body) {
   if (!put.ok) return put;
   admDashCacheClear_();
   return { ok: true, id: id, file: '직접 추가', start: put.start, end: put.end, count: all.length, app: man.lines.length, auto: ref.rows.length, skipped: 0, noAcct: ref.noAcct, sums: put.sums };
+}
+
+// ---------- 사용내역 입력 (휴대폰과 PC에서 한 건씩 바로 적기) ----------
+// 한 건마다 화면이 만든 번호(w-…)를 M열에 적어요. 같은 번호가 다시 오면 새로 넣지 않고 그 줄을 고치므로, 응답을 못 받아 다시 보내도 두 번 들어가지 않아요.
+var ADM_EN = { ID: /^w-[a-z0-9]{8,30}$/, AUTO: '자동 환급', MAX: 50 };
+function admEntryOptions_(ss) {
+  var o = admMoreOptions_(ss), keep = {}, du = ss.getSheetByName('회비 관리');
+  if (du) du.getRange('B9:C23').getValues().forEach(function (v) { if (v[0] !== '') keep[String(v[0])] = String(v[1]); });
+  o.keep = keep; o.payAcct = {};
+  ss.getSheetByName('설정').getRange('B14:E33').getValues().forEach(function (v) { if (v[0] !== '') o.payAcct[String(v[0])] = String(v[3]); });
+  return o;
+}
+function admEntryOpen_(ss) {
+  var tz = admTz_(ss), now = new Date(), from = admYmd_(new Date(now.getFullYear(), now.getMonth() - 1, 1), tz);   // 지난달 1일부터
+  var last = admLedgerLast_(ss), rows = [], near = [], hist = {};
+  if (last >= ADM.L_FIRST) ss.getSheetByName(ADM.LEDGER).getRange(ADM.L_FIRST, 2, last - ADM.L_FIRST + 1, 12).getValues().forEach(function (r) {   // B:M
+    if (!(r[0] instanceof Date)) return;
+    var id = String(r[11]), auto = String(r[10]) === ADM_EN.AUTO, o = { id: id };
+    ADM.FIELDS.forEach(function (f, j) { o[f] = j === 0 ? admYmd_(r[0], tz) : j === 5 ? Number(r[5]) || 0 : String(r[j]); });
+    if (o.d >= from) {
+      if (ADM_EN.ID.test(id)) { if (!auto) rows.push(o); }
+      else near.push([o.d, o.t, o.a, o.n.trim()]);
+    }
+    if (auto || o.m === '정산' || !o.n.trim() || !(o.t === '지출' || o.t === '수입')) return;
+    var k = o.t + '|' + o.n.trim(), h = hist[k] || (hist[k] = { c: 0, d: '' });
+    h.c++;
+    if (o.d >= h.d) { h.d = o.d; h.v = [o.t, o.n.trim(), o.c, o.s, o.p, o.t === '수입' ? o.i : '']; }
+  });
+  var list = Object.keys(hist).map(function (k) { return hist[k]; }).sort(function (x, y) { return x.d < y.d ? 1 : x.d > y.d ? -1 : y.c - x.c; }).slice(0, 500);
+  var fixed = ss.getSheetByName(ADM.FIXED) ? admFixedList_(ss).items.filter(function (f) { return f.use; }).map(function (f) { return [f.t, f.s, f.n]; }) : [];
+  return { ok: true, options: admEntryOptions_(ss), rows: rows, near: near, hist: list.map(function (h) { return h.v.concat(h.c, h.d); }), fixed: fixed };
+}
+// 화면과 같은 기준으로 다시 확인해요. 고를 값은 지금 시트에 있는 이름만 받아요.
+function admEntryProblem_(o, opt) {
+  var d = admDateIn_(o.d), t = String(o.t || ''), has = function (list, v) { return (list || []).indexOf(String(v)) >= 0; };
+  if (!d || d.getMonth() + 1 !== Number(String(o.d).slice(5, 7))) return '날짜를 확인해 주세요';
+  if (ADM2.TYPES.indexOf(t) < 0) return '구분을 확인해 주세요';
+  if (!admNum_(o.a)) return '금액을 확인해 주세요';
+  if (t === '지출' || t === '수입') {
+    var c = (opt.cats[t] || []).filter(function (x) { return x.name === o.c; })[0];
+    if (!c) return '대분류를 골라 주세요';
+    if (o.s && !has(c.subs, o.s)) return '소분류를 다시 골라 주세요';
+  }
+  if (o.p && !has(opt.pay, o.p)) return '결제수단을 다시 골라 주세요';
+  if ((o.o && !has(opt.accounts, o.o)) || (o.i && !has(opt.accounts, o.i))) return '계좌를 다시 골라 주세요';
+  if (o.l && !has((opt.dues || []).concat(opt.debts || []), o.l)) return '회비나 부채를 다시 골라 주세요';
+  if (t === '지출' && !o.p && !o.o) return '결제수단을 골라 주세요';
+  if ((t === '저축/투자' || t === '이체') && !o.o) return '보내는 계좌를 골라 주세요';
+  if ((t === '수입' || t === '저축/투자' || t === '이체') && !o.i) return '받는 계좌를 골라 주세요';
+  if (t === '부채상환' && !has(opt.debts, o.l)) return '갚는 부채를 골라 주세요';
+  return '';
+}
+function admEntrySave_(ss, body) {
+  var items = body.items || [];
+  if (!items.length || items.length > ADM_EN.MAX) return { ok: false, error: '한 번에 ' + ADM_EN.MAX + '건까지 넣을 수 있어요' };
+  var lg = ss.getSheetByName(ADM.LEDGER), opt = admEntryOptions_(ss), last = admLedgerLast_(ss), at = {};
+  if (last >= ADM.L_FIRST) {
+    var n = last - ADM.L_FIRST + 1, memo = lg.getRange(ADM.L_FIRST, 12, n, 2).getValues();   // L:M
+    memo.forEach(function (v, i) {
+      var id = String(v[1]); if (!ADM_EN.ID.test(id)) return;
+      var x = at[id] || (at[id] = { main: 0, auto: 0 });
+      x[String(v[0]) === ADM_EN.AUTO ? 'auto' : 'main'] = ADM.L_FIRST + i;
+    });
+  }
+  var wipe = function (r) { if (r) lg.getRange(r, 2, 1, ADM.BATCH_COL - 1).clearContent(); };
+  var write = function (r, line, id) {
+    if (!r) { r = ++last; if (r > ADM.L_LAST) throw new Error('가계부 기록 칸이 부족해요 (' + ADM.L_LAST + '행까지)'); }
+    lg.getRange(r, 2, 1, ADM.L_COLS + 1).setValues([line.concat(id)]);
+    return r;
+  };
+  var out = items.map(function (o) {
+    var id = String((o && o.id) || '');
+    if (!ADM_EN.ID.test(id)) return { id: id, ok: false, error: '내역 번호가 잘못됐어요' };
+    var x = at[id] || { main: 0, auto: 0 };
+    if (o.del) { wipe(x.main); wipe(x.auto); delete at[id]; return { id: id, ok: true }; }
+    if (o.edit && !x.main) return { id: id, ok: false, gone: true, error: '가계부에서 이미 지워진 내역이에요' };
+    var bad = admEntryProblem_(o, opt);
+    if (bad) return { id: id, ok: false, error: bad };
+    var t = String(o.t), line = [admDateIn_(o.d), t, admTxt_(o.c), admTxt_(o.s), admTxt_(String(o.n || '').trim() || o.s), admNum_(o.a), t === '지출' ? admTxt_(o.p) : '', admTxt_(o.o), t === '지출' ? '' : admTxt_(o.i), admTxt_(o.l), admTxt_(o.m)];
+    if (line[10] === ADM_EN.AUTO) line[10] = '';   // 환급 줄 표시와 헷갈리지 않게
+    x.main = write(x.main, line, id);
+    var ref = o.l ? admRefunds_(ss, [line]) : { rows: [], noAcct: 0 };
+    if (ref.rows.length) x.auto = write(x.auto, ref.rows[0], id);
+    else if (x.auto) { wipe(x.auto); x.auto = 0; }
+    at[id] = x;
+    return { id: id, ok: true, refund: ref.rows.length, noAcct: ref.noAcct };
+  });
+  SpreadsheetApp.flush();   // 잠금을 풀기 전에 시트에 다 적어서, 바로 뒤에 오는 저장이 같은 줄에 겹쳐 쓰지 않게
+  admDashCacheClear_();
+  return { ok: true, items: out };
 }
 
 // 가계부 기록 맨 아래에 줄을 날짜순으로 넣고, M열에 묶음 표시 + '앱 기록'에 한 줄 남김 (되돌리기 단위)

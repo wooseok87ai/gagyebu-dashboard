@@ -316,7 +316,7 @@
 
   /* ---------- 화면: 왼쪽 메뉴 ---------- */
   var MENU = [
-    ['home', '대시보드'], ['close', '월 마감'], ['history', '올리기 기록'],
+    ['home', '대시보드'], ['add', '사용내역 입력'], ['close', '월 마감'], ['history', '올리기 기록'],
     ['ledger', '가계부 내역'], ['vals', '월말 평가액'], ['settle', '정산'], ['fixed', '고정 내역'], ['accounts', '계좌·자산'], ['cats', '분류·예산·결제수단'], ['plans', '회비·부채·원금'],
     ['admin', '설정']
   ];
@@ -324,7 +324,7 @@
   function side(route) {
     var inDash = DASH.some(function (d) { return d[0] === route; });
     var adm = isAdmin();
-    var items = MENU.filter(function (m) { return adm || m[0] === 'home'; }).map(function (m) {
+    var items = MENU.filter(function (m) { return adm || m[0] === 'home' || m[0] === 'add'; }).map(function (m) {
       if (!m[0]) return '<div class="side-item off" aria-disabled="true"><span>' + esc(m[1]) + '</span><span class="badge">' + esc(m[2]) + '</span></div>';
       var cur = m[0] === 'home' ? inDash : m[0] === route || (m[0] === 'close' && route === 'upload');   // 올리기 화면은 메뉴 없이 월 마감과 대시보드에서 열림
       var sub = m[0] === 'home' && inDash ? '<div class="side-sub">' + DASH.map(function (d) {
@@ -334,7 +334,7 @@
     }).join('');
     return '<div class="brand"><img src="icons/icon-192.png?v=3" alt=""><div><b>뿡이네 한눈에</b><span>' + (adm ? '관리자 · 우석' : 'PC 보기') + '</span></div></div>' +
       '<nav class="side-nav" aria-label="메뉴">' + items + '</nav>' +
-      '<p class="side-foot">' + (adm ? '휴대폰에서는 지금처럼 보기만 돼요. 올리기·설정 메뉴는 관리자 키가 있는 PC에서만 보여요.' : '넓은 화면용 대시보드예요. 휴대폰에서는 지금 화면 그대로 보여요.') + '</p>';
+      '<p class="side-foot">' + (adm ? '휴대폰에서는 보기와 사용내역 입력만 돼요. 올리기·설정 메뉴는 관리자 키가 있는 PC에서만 보여요.' : '넓은 화면용 대시보드예요. 휴대폰에서는 지금 화면 그대로 보여요.') + '</p>';
   }
 
   /* ---------- 화면: 가계부 올리기 ---------- */
@@ -364,6 +364,11 @@
   function sel(r, f, list, cur, ph) {
     return '<select class="cell-sel" data-adm="edit" data-r="' + r + '" data-f="' + f + '"><option value="">' + esc(ph) + '</option>' +
       list.map(function (x) { return '<option' + (x === cur ? ' selected' : '') + '>' + esc(x) + '</option>'; }).join('') + '</select>';
+  }
+  // 사용내역 입력으로 적은 날짜와 파일의 날짜가 겹치면, 내용이 조금만 달라도 두 번 들어갈 수 있음
+  function typedWarn(ds) {
+    var n = ds.length ? (L.rows || []).filter(function (x) { return /^w-/.test(x.b) && x.m !== '자동 환급' && x.d >= ds[0] && x.d <= ds[ds.length - 1]; }).length : 0;
+    return n ? '<div class="banner" role="status">이 파일과 같은 기간에 사용내역 입력으로 적은 내역이 ' + n + '건 있어요. 내용이나 금액이 조금이라도 다르면 두 번 들어가니, 겹치는 줄은 빼고 넣어 주세요.</div>' : '';
   }
   function viewPreview() {
     var p = S.pv, op = p.options || {}, rows = allRows(), c = counts(rows);
@@ -428,7 +433,7 @@
       '<section class="card filecard"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8zM14 3v5h5M9 13h6M9 17h6"/></svg>' +
       '<div><b>' + esc(p.file) + '</b><span>' + comma(p.total) + '줄 · ' + esc(range) + '</span></div><button class="btn ghost sm" data-adm="cancel">다른 파일 올리기</button></section>' +
       (S.err ? '<div class="banner" role="alert">' + esc(S.err) + '</div>' : '') +
-      tiles + mCard() + chips + table + foot + '<div style="height:80px"></div>';
+      typedWarn(ds) + tiles + mCard() + chips + table + foot + '<div style="height:80px"></div>';
   }
 
   /* ---------- 직접 추가: 파일에서 빠진 몇 건 ---------- */
@@ -1706,7 +1711,7 @@
   var C = { month: '', step: '', fx: '', ok: {} };
   try { C.ok = JSON.parse(localStorage.getItem(LS_CLOSE) || '{}') || {}; } catch (e) { /* 처음부터 */ }
   // 고정 내역이 먼저인 까닭: 금액은 파일과 함께 들어가므로, 바뀐 금액을 올린 뒤에 고치면 같은 내역이 두 번 들어갈 수 있음
-  var CS = [['fixed', '고정 내역'], ['upload', '가계부 올리기'], ['vals', '월말 평가액'], ['settle', '정산']];
+  var CS = [['fixed', '고정 내역'], ['upload', '사용내역 확인'], ['vals', '월말 평가액'], ['settle', '정산']];
   function inClose() { return (location.hash || '').slice(1) === 'close'; }
   function cName(k) { return CS.filter(function (x) { return x[0] === k; })[0][1]; }
   function cMonths() {   // 이번 달부터 넉 달 (고정 내역 화면에서 고를 수 있는 지난달과 같음)
@@ -1771,10 +1776,10 @@
       if (S.pv && (!S.pv.manual || M.rows.length)) return { s: 'todo', t: '아직 안 넣은 내역이 있어요' };
       if (!F.data && !F.loadErr) return { s: 'wait', t: '확인하는 중…' };
       var mine = cMine();
-      if (!mine.length) return { s: 'todo', t: '아직 안 올렸어요' };
+      if (!mine.length) return { s: 'todo', t: '아직 적은 내역이 없어요' };
       var last = mine.reduce(function (a, x) { return x.d > a ? x.d : a; }, ''), t = md(last) + '까지 ' + comma(mine.length) + '줄';
-      if (cRunning()) return { s: 'part', hold: true, t: t, why: '아직 ' + cM() + '이 안 끝났어요. 지금까지 쓴 내역은 미리 올려도 되고, 달이 끝나면 나머지를 다시 올려 주세요. 이미 넣은 줄은 건너뛰어요.' };
-      if (Number(last.slice(8)) < Number(end.slice(8)) - 3) return { s: 'part', t: t, why: cM() + ' 내역이 ' + md(last) + '까지만 있어요. 그 뒤에 쓴 게 더 있으면 파일을 다시 올려 주세요.' };
+      if (cRunning()) return { s: 'part', hold: true, t: t, why: '아직 ' + cM() + '이 안 끝났어요. 쓴 내역은 사용내역 입력에서 그때그때 적으면 돼요.', link2: ['#add', '사용내역 입력'] };
+      if (Number(last.slice(8)) < Number(end.slice(8)) - 3) return { s: 'part', t: t, why: cM() + ' 내역이 ' + md(last) + '까지만 있어요. 그 뒤에 쓴 게 더 있으면 적어 주세요.', link2: ['#add', '사용내역 입력'] };
       return { s: 'done', t: t };
     }
     if (k === 'fixed') {
@@ -1786,11 +1791,11 @@
       // 관리비처럼 가계부 앱에 적어 올린 것은 금액이 비어 있어도 됨
       var blank = its0.filter(function (x) { return x.use && !(numIn(x.a) > 0) && !up.some(function (y) { return x.s && y.t === x.t && y.s === x.s; }); });
       var bl = blank.map(nm).join(', ');
-      if (!up.length && pend) return { s: 'part', ok: '확인했어요', t: '넣을 내역 ' + pend + '건 · 금액 확인', why: '지난달과 금액이 달라진 줄이 있으면 지금 고쳐서 저장해 주세요. ' + pend + '건은 다음 단계에서 가계부 파일과 함께 들어가요.' + (bl ? ' 금액이 빈 줄(' + bl + ')은 가계부 앱에 적었으면 그대로 두고, 아니면 금액이 나온 뒤에 적어도 돼요.' : '') };
+      if (!up.length && pend) return { s: 'part', ok: '확인했어요', t: '넣을 내역 ' + pend + '건 · 금액 확인', why: '지난달과 금액이 달라진 줄이 있으면 지금 고쳐서 저장해 주세요. ' + pend + '건은 가계부 파일을 올리면 함께 들어가고, 파일을 안 올리면 아래 \'지금 가계부에 넣기\'로 넣어요.' + (bl ? ' 금액이 빈 줄(' + bl + ')은 사용내역으로 따로 적었으면 그대로 두고, 아니면 금액이 나온 뒤에 적어도 돼요.' : '') };
       if (pend) {
         var fs = {}; its0.forEach(function (x) { fs[cSig(x)] = true; });
         var twice = its0.filter(function (x) { return x.status === '추가 예정' && up.some(function (y) { return y.t === x.t && y.s === x.s && y.n === x.n && (y.p || '') === (x.p || '') && !fs[cSig(y)]; }); });
-        return { s: 'todo', t: '넣을 내역 ' + pend + '건', why: twice.length ? twice.map(nm).join(', ') + ': 같은 내용이 다른 금액으로 이미 가계부에 있어요. 그대로 넣으면 두 번 들어가니, 가계부 내역에서 그 줄의 금액을 먼저 고쳐 주세요.' : '파일과 함께 안 들어간 고정 내역이에요. 아래 \'지금 가계부에 넣기\'로 넣어 주세요.', link: twice.length ? ['#ledger', '가계부 내역 열기'] : null };
+        return { s: 'todo', t: '넣을 내역 ' + pend + '건', why: twice.length ? twice.map(nm).join(', ') + ': 같은 내용이 다른 금액으로 이미 가계부에 있어요. 그대로 넣으면 두 번 들어가니, 가계부 내역에서 그 줄의 금액을 먼저 고쳐 주세요.' : '아직 가계부에 안 들어간 고정 내역이에요. 아래 \'지금 가계부에 넣기\'로 넣어 주세요.', link: twice.length ? ['#ledger', '가계부 내역 열기'] : null };
       }
       if (blank.length) return { s: 'part', t: '금액이 빈 줄 ' + blank.length + '개', why: '금액이 비어서 안 들어간 줄이 있어요: ' + bl + '. 금액을 적고 저장하면 넣을 수 있어요.' };
       return { s: 'done', t: '모두 들어갔어요' };
@@ -1845,7 +1850,7 @@
         out += '<div class="cnext"><span><b>' + esc(cName(k)) + ' 단계는 끝났어요</b>' + (st.ok ? ' <button class="linkbtn" data-adm="cundo" data-k="' + k + '">끝낸 것 취소</button>' : '') + '</span>' + (nx ? '<button class="btn sm" data-adm="cstep" data-k="' + nx[0] + '">다음: ' + esc(nx[1]) + '</button>' : '') + '</div>';
       }
     } else if (st.why && !st.chk) {
-      out += '<div class="cnext part"><span>' + esc(st.why) + '</span>' + (st.link ? '<a class="btn ghost sm" href="' + st.link[0] + '">' + esc(st.link[1]) + '</a>' : st.s === 'part' && !st.hold ? '<button class="btn ghost sm" data-adm="cok" data-k="' + k + '">' + (typeof st.ok === 'string' ? st.ok : '이대로 끝내기') + '</button>' : '') + '</div>';
+      out += '<div class="cnext part"><span>' + esc(st.why) + '</span>' + (st.link2 ? '<a class="btn ghost sm" href="' + st.link2[0] + '">' + esc(st.link2[1]) + '</a>' : '') + (st.link ? '<a class="btn ghost sm" href="' + st.link[0] + '">' + esc(st.link[1]) + '</a>' : st.s === 'part' && !st.hold ? '<button class="btn ghost sm" data-adm="cok" data-k="' + k + '">' + (typeof st.ok === 'string' ? st.ok : '이대로 끝내기') + '</button>' : '') + '</div>';
     }
     return '<div class="cnote" data-sync="cnote">' + out + '</div>';
   }
@@ -2001,6 +2006,7 @@
   window.Admin = {
     init: function (h) { host = h; restore(); setTimeout(prefetch, 500); },
     forget: function () { wipe(); },
+    touched: function () { if (on()) stale([T, Y, F, L]); },   // 사용내역 입력으로 가계부가 바뀐 뒤
     on: on, wide: wide, isAdmin: isAdmin, side: side, view: view, click: click, change: change, listKey: listKey, keyCard: keyCard, duesBox: duesBox, deposits: deposits,
     routes: ['close', 'upload', 'history', 'ledger', 'vals', 'settle', 'fixed', 'accounts', 'cats', 'plans', 'admin']
   };

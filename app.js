@@ -1,4 +1,4 @@
-/* 뿡이네 한눈에 — 부부 가계부 대시보드 (휴대폰: 보기 전용 · PC 관리 모드는 admin.js) */
+/* 뿡이네 한눈에 — 부부 가계부 대시보드 (사용내역 입력은 entry.js · PC 관리 모드는 admin.js) */
 (function () {
   'use strict';
 
@@ -69,7 +69,7 @@
       .then(function () { state.loading = false; redraw(); });
   }
   // 관리 화면은 이 숫자를 쓰지 않으니 다시 그리지 않음 (적던 글자가 사라지지 않게)
-  function redraw() { if (!setupOpen && window.Admin && Admin.on() && Admin.routes.indexOf(route) >= 0) return; render(); }
+  function redraw() { if (route === 'add' && !setupOpen && document.getElementById('entry')) return; if (!setupOpen && window.Admin && Admin.on() && Admin.routes.indexOf(route) >= 0) return; render(); }
 
   /* ---------- 화면 공통 ---------- */
   function top(title) {
@@ -238,16 +238,16 @@
       '<div class="row muted divider"><span>월평균 지출 ' + man(Y.n ? yct / Y.n : 0) + '</span><a href="#flow" class="muted" style="text-decoration:none">월별로 보기 ›</a></div></section>' : '';
 
     // 눈에 띄는 것
-    var ins = [];
+    var ins = [], td = new Date(), running = ym === td.getFullYear() + '-' + ('0' + (td.getMonth() + 1)).slice(-2);   // 아직 안 끝난 달은 '적어요'와 저축률이 맞지 않아서 뺌
     var pm = monthData(prevYm(ym));
     if (pm) {
       var diffs = Object.keys(m.expenseByCat || {}).map(function (k) { return { k: k, d: (m.expenseByCat[k] || 0) - ((pm.expenseByCat || {})[k] || 0), v: m.expenseByCat[k] }; })
         .sort(function (a, b) { return b.d - a.d; });
       if (diffs[0] && diffs[0].d > 0) ins.push(['#D92D20', esc(diffs[0].k) + josa(diffs[0].k) + ' 지난달보다 <b>' + man(diffs[0].d) + '원</b> 많아요 (' + man(diffs[0].v) + ')']);
       var totalDiff = m.expense - pm.expense;
-      ins.push([totalDiff > 0 ? '#D92D20' : '#1D4ED8', '전체 지출은 지난달보다 <b>' + man(Math.abs(totalDiff)) + '원</b> ' + (totalDiff > 0 ? '많아요' : '적어요')]);
+      if (totalDiff > 0 || !running) ins.push([totalDiff > 0 ? '#D92D20' : '#1D4ED8', '전체 지출은 지난달보다 <b>' + man(Math.abs(totalDiff)) + '원</b> ' + (totalDiff > 0 ? '많아요' : '적어요')]);
     }
-    if (m.income > 0) {
+    if (m.income > 0 && !running) {
       var yr = ym.slice(0, 4), yi = 0, ye = 0;
       monthsOfYear(yr).forEach(function (k) { var x = monthData(k); if (x) { yi += x.income; ye += x.expense; } });
       var sr = (m.income - m.expense) / m.income, ysr = yi ? (yi - ye) / yi : 0;
@@ -378,7 +378,7 @@
       '<div class="note" style="margin-top:-4px">막대를 누르면 그 달 내역이 아래에 나와요. <b style="color:#1F2328">선택 월: ' + Number(ym.slice(5)) + '월</b></div>' +
       '<div class="grid3 divider">' + stat(yr + '년 수입', man(yi), '', true) + stat(yr + '년 지출', man(ye), '', true) + stat(Number(ym.slice(5)) + '월 저축률', sr == null ? '-' : pct(sr), '', true) + '</div></section>' +
 
-      (!mi && !me ? pigCard(Number(ym.slice(5)) + '월 기록이 아직 없어요', '가계부를 올리면 여기에 나와요', true) :
+      (!mi && !me ? pigCard(Number(ym.slice(5)) + '월 기록이 아직 없어요', '사용내역을 적으면 여기에 나와요', true) :
       '<section class="card"><div class="row"><h2>' + Number(ym.slice(5)) + '월 수입</h2><span class="inc" style="font-size:15px;font-weight:700">' + won(mi) + '</span></div>' +
       (incCats.length ? '<div class="muted">항목별</div>' + incBlock + whoSplit : '<p class="note">이 달 수입 기록이 없어요.</p>') + '</section>' +
 
@@ -654,10 +654,10 @@
     var r = (location.hash || '#home').slice(1);
     var pc = !!(window.Admin && Admin.wide() && state.conf);       // 넓은 화면: 왼쪽 메뉴 + PC 대시보드
     var admRoute = !!(window.Admin && Admin.on()) && Admin.routes.indexOf(r) >= 0;
-    route = admRoute || ['home', 'flow', 'wealth', 'split'].indexOf(r) >= 0 ? r : 'home';
+    route = admRoute || ['home', 'add', 'flow', 'wealth', 'split'].indexOf(r) >= 0 ? r : 'home';
     var pcRoute = pc && !admRoute && !setupOpen && window.PC && PC.routes.indexOf(route) >= 0 && !!state.data;
     document.body.classList.toggle('pc', pc);
-    app.classList.toggle('wide', !!(admRoute || pcRoute));
+    app.classList.toggle('wide', !!(admRoute || pcRoute || (pc && route === 'add' && !setupOpen)));
     if (side) { side.hidden = !pc; if (pc) side.innerHTML = Admin.side(route); }
     if (!state.conf || setupOpen) { tabs.hidden = true; app.innerHTML = viewSetup(); return; }
     if (admRoute) { tabs.hidden = true; drawAdmin(); return; }
@@ -672,6 +672,7 @@
     Array.prototype.forEach.call(tabs.querySelectorAll('a'), function (a) {
       if (a.getAttribute('data-tab') === route) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     });
+    if (route === 'add') { Entry.show(); return; }
     if (!state.data) { app.innerHTML = top('뿡이네 한눈에') + (state.error && !state.loading ? pigCard('숫자를 받지 못했어요', '위의 새로고침을 눌러 다시 받아 주세요', true) : pigCard('숫자를 불러오고 있어요', '시트에서 새 숫자를 받는 중이에요')); return; }
     if (!state.month) state.month = state.data.ledger.latestMonth;
     var html = route === 'flow' ? viewFlow() : route === 'wealth' ? viewWealth() : route === 'split' ? viewSplit() : viewHome();
@@ -721,6 +722,8 @@
     else if (act === 'who') { state.who = t.getAttribute('data-who'); render(); }
     else if (act === 'wview') { state.wealthView = t.getAttribute('data-v'); render(); }
     else if (act === 'forget') {
+      if (Entry.waiting() && !window.confirm('아직 시트에 넣지 못한 내역 ' + Entry.waiting() + '건이 있어요. 지우면 사라져요. 그래도 지울까요?')) return;
+      Entry.forget();
       localStorage.removeItem(LS_CONF); localStorage.removeItem(LS_DATA); if (window.Admin) Admin.forget();
       state.conf = null; state.data = null; setupOpen = false; render();
     } else if (act === 'save') {
@@ -728,6 +731,10 @@
       var key = document.getElementById('f-key').value.trim();
       if (!/^https:\/\/script\.google(usercontent)?\.com\//.test(url) || !key) { setupError = '스크립트 주소(https://script.google.com/…/exec)와 접속 키를 확인해 주세요.'; render(); return; }
       setupError = '';
+      if (state.conf && state.conf.url !== url) {
+        if (Entry.waiting() && !window.confirm('아직 시트에 넣지 못한 내역 ' + Entry.waiting() + '건이 있어요. 다른 시트로 바꾸면 사라져요. 바꿀까요?')) return;
+        Entry.forget();
+      }
       if (window.Admin && (!state.conf || state.conf.url !== url)) Admin.forget();   // 다른 시트로 바꾸면 받아 둔 관리 내용은 버림
       state.conf = { url: url, key: key }; save(LS_CONF, state.conf); setupOpen = false; state.data = null; render(); refresh(true);
     }
@@ -782,7 +789,7 @@
       state.month = inY.indexOf(same) >= 0 ? same : inY[0]; render();
     }
   });
-  window.addEventListener('hashchange', function () { render(); window.scrollTo(0, 0); });
+  window.addEventListener('hashchange', function () { render(); window.scrollTo(0, 0); if (route !== 'add' && Entry.takeDirty()) refresh(false); });
 
   // 옆으로 밀어서 탭 이동: 손가락을 따라 지금 화면과 옆 화면이 이어져 움직임 (맨 끝에서는 반대쪽 끝으로)
   var TAB_ORDER = ['home', 'flow', 'wealth', 'split'], sw0 = null, peek = null, swBusy = false;
@@ -802,7 +809,7 @@
   function dropPeek() { if (peek) { peek.remove(); peek = null; } app.style.transition = ''; app.style.transform = ''; app.style.opacity = ''; }
   app.addEventListener('touchstart', function (e) {
     sw0 = null;
-    if (swBusy || e.touches.length !== 1 || !state.conf || setupOpen || !state.data || document.body.classList.contains('pc')) return;
+    if (swBusy || e.touches.length !== 1 || !state.conf || setupOpen || !state.data || route === 'add' || document.body.classList.contains('pc')) return;
     if (e.target.closest('.lc, select, input, textarea, .chips, .seg')) return; // 그래프 짚기·버튼 줄은 제외
     sw0 = { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now(), mode: '', dir: 0, dx: 0 };
   }, { passive: true });
@@ -867,6 +874,7 @@
 
   if (window.PC) PC.init({ bud: { of: budgetOf, total: budTotal, row: budRow, other: budOther, left: budLeft }, FOLIO: FOLIO, dueName: dueName, savingItem: savingItem, state: state, esc: esc, man: man, josa: josa, ymLabel: ymLabel, render: render, copyAmt: copyAmt, settleText: settleText, num: function (v) { return typeof v === 'number' ? v : Number(String(v || 0).replace(/[^0-9.-]/g, '')) || 0; }, isAdmin: function () { return !!(window.Admin && Admin.isAdmin()); } });
   if (window.Admin) Admin.init({ conf: function () { return state.conf; }, data: function () { return state.data; }, render: render, refresh: refresh, esc: esc, closeSetup: function () { setupOpen = false; } });
+  Entry.init({ conf: function () { return state.conf; }, esc: esc, wide: function () { return !!(window.Admin && Admin.wide()); }, saved: function () { if (window.Admin) Admin.touched(); } });
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(function () {});
   render();
   if (state.conf) refresh(false);
