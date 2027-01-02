@@ -260,7 +260,7 @@
     }
 
     return top('뿡이네 한눈에') +
-      '<section class="card"><div class="row"><span class="label">순자산</span>' +
+      '<section class="card hero"><i class="tail" aria-hidden="true"></i><div class="row"><span class="label">순자산</span>' +
       (mom != null ? '<span class="muted ' + (mom >= 0 ? 'up' : 'down') + '" style="font-weight:500">' + (nwLabels[lastIdx] ? esc(nwLabels[lastIdx]) + ' ' : '') + '전월보다 ' + manSigned(mom) + '</span>' : '') + '</div>' +
       '<div class="big">' + man(net, true) + '</div>' +
       lineChart(nwSeries, nwLabels, { h: 70, aria: (WM.recent ? '최근 12개월' : '올해') + ' 월말 순자산 추이', axisLabels: WM.axisLabels, axis: function () { return ''; } }) +
@@ -277,6 +277,10 @@
 
       (ins.length ? '<section class="card"><h2>' + Number(ym.slice(5)) + '월에 눈에 띄는 것</h2>' + ins.map(function (x) { return '<div class="insight"><span class="dot" style="background:' + x[0] + '"></span><span>' + x[1] + '</span></div>'; }).join('') + '</section>' : '') +
       catCard;
+  }
+  // 기다릴 때(뜬 눈)와 비었을 때(감은 눈) 보여 주는 돼지집
+  function pigCard(title, text, sleep) {
+    return '<section class="card pigcard' + (sleep ? ' sleep' : '') + '"' + (sleep ? '' : ' role="status"') + '><b>' + esc(title) + '</b><span>' + esc(text) + '</span>' + (sleep ? '' : '<span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>') + '</section>';
   }
   // '그 밖' 줄: 누르면 안에 든 대분류를 펼치고 접음
   function otherToggle(key, html) {
@@ -335,13 +339,14 @@
       '<div class="note" style="margin-top:-4px">막대를 누르면 그 달 내역이 아래에 나와요. <b style="color:#1F2328">선택 월: ' + Number(ym.slice(5)) + '월</b></div>' +
       '<div class="grid3 divider">' + stat(yr + '년 수입', man(yi), '', true) + stat(yr + '년 지출', man(ye), '', true) + stat(Number(ym.slice(5)) + '월 저축률', sr == null ? '-' : pct(sr), '', true) + '</div></section>' +
 
+      (!mi && !me ? pigCard(Number(ym.slice(5)) + '월 기록이 아직 없어요', '가계부를 올리면 여기에 나와요', true) :
       '<section class="card"><div class="row"><h2>' + Number(ym.slice(5)) + '월 수입</h2><span class="inc" style="font-size:15px;font-weight:700">' + won(mi) + '</span></div>' +
       (incCats.length ? '<div class="muted">항목별</div>' + incBlock + whoSplit : '<p class="note">이 달 수입 기록이 없어요.</p>') + '</section>' +
 
       '<section class="card" style="gap:8px"><div class="row"><h2>' + Number(ym.slice(5)) + '월 지출</h2><span class="exp" style="font-size:15px;font-weight:700">' + won(me) + '</span></div>' +
       (expCats.length ? '<div class="bar" style="height:12px;margin:4px 0" aria-hidden="true">' + stack + '</div>' + rows : '<p class="note">이 달 지출 기록이 없어요.</p>') +
       (pm ? '<div class="row muted divider"><span>지난달 ' + man(pick(pm, 'expense')) + '</span><span>' + (me - pick(pm, 'expense') >= 0 ? '+' : '−') + man(Math.abs(me - pick(pm, 'expense'))) + '</span></div>' : '') +
-      '</section>';
+      '</section>');
   }
 
   /* ---------- 자산 ---------- */
@@ -616,7 +621,7 @@
     Array.prototype.forEach.call(tabs.querySelectorAll('a'), function (a) {
       if (a.getAttribute('data-tab') === route) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     });
-    if (!state.data) { app.innerHTML = top('뿡이네 한눈에') + '<div class="skeleton"></div><div class="skeleton"></div>'; return; }
+    if (!state.data) { app.innerHTML = top('뿡이네 한눈에') + (state.error && !state.loading ? pigCard('숫자를 받지 못했어요', '위의 새로고침을 눌러 다시 받아 주세요', true) : pigCard('숫자를 불러오고 있어요', '시트에서 새 숫자를 받는 중이에요')); return; }
     if (!state.month) state.month = state.data.ledger.latestMonth;
     var html = route === 'flow' ? viewFlow() : route === 'wealth' ? viewWealth() : route === 'split' ? viewSplit() : viewHome();
     app.innerHTML = html;
