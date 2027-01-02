@@ -317,7 +317,7 @@
     var d = D(), du = d.dues || { items: [] }, st = d.settle;
     var s = h2('회비 잔액', du.items.length ? esc(du.items[0].account) + ' ' + man(du.total) : '') +
       du.items.filter(function (x) { return x.monthly || x.balance; }).map(function (x) {
-        return '<div class="due"><div class="row"><span>' + esc(x.name) + '</span><b>' + comma(x.balance) + '</b></div><div class="row tiny"><span>' + (x.monthly ? '월 ' + comma(x.monthly) + ' 적립 · ' : '') + '올해 쓴 돈 ' + man(x.yearOut) + '</span><span>' + (x.lastUsed ? '마지막 사용 ' + esc(x.lastUsed.slice(5).replace('-', '/')) : '') + '</span></div></div>';
+        return '<div class="due"><div class="row"><span>' + esc(H.dueName(x.name)) + '</span><b>' + comma(x.balance) + '</b></div><div class="row tiny"><span>' + (x.monthly ? '월 ' + comma(x.monthly) + ' 적립 · ' : '') + '올해 쓴 돈 ' + man(x.yearOut) + '</span><span>' + (x.lastUsed ? '마지막 사용 ' + esc(x.lastUsed.slice(5).replace('-', '/')) : '') + '</span></div></div>';
       }).join('');
     if (st && st.people && st.people.length) {
       s += '<h2 style="margin-top:8px">' + esc(H.ymLabel(st.month)) + ' 정산</h2><div class="pc-people">' + st.people.filter(function (p) { return p.name !== '합계'; }).map(function (p) {
@@ -527,7 +527,7 @@
     var dues = h2('회비 잔액', '합계 ' + comma(du.total || 0)) + (items.length ?
       '<div class="pc-scroll"><table class="pc-tbl"><thead><tr><th>회비</th><th class="num">월 적립</th><th class="num">올해 모은 돈</th><th class="num">올해 쓴 돈</th><th class="num">마지막 사용</th><th class="num">잔액</th></tr></thead><tbody>' +
       items.map(function (x) {
-        return '<tr><td>' + esc(x.name) + '<div class="tiny">' + esc(x.account) + '</div>' + (x.target > 0 ? '<div class="progress" style="margin:5px 0 3px"><span style="width:' + (Math.max(0, Math.min(1, x.balance / x.target)) * 100).toFixed(0) + '%"></span></div><div class="tiny">목표 ' + comma(x.target) + '</div>' : '') + '</td>' +
+        return '<tr><td>' + esc(H.dueName(x.name)) + '<div class="tiny">' + esc(x.account) + '</div>' + (x.target > 0 ? '<div class="progress" style="margin:5px 0 3px"><span style="width:' + (Math.max(0, Math.min(1, x.balance / x.target)) * 100).toFixed(0) + '%"></span></div><div class="tiny">목표 ' + comma(x.target) + '</div>' : '') + '</td>' +
           [x.monthly, x.yearIn, x.yearOut].map(function (v) { return '<td class="num">' + (v ? comma(v) : '-') + '</td>'; }).join('') +
           '<td class="num muted">' + (x.lastUsed ? esc(x.lastUsed.slice(5).replace('-', '/')) : '-') + '</td><td class="num"><b>' + won(x.balance) + '</b></td></tr>';
       }).join('') + '</tbody></table></div>' + (window.Admin ? Admin.duesBox() : '') : '<p class="note">회비가 없어요.</p>');

@@ -505,6 +505,8 @@
       '<div class="row muted"><span>실제 보낸 추가저축</span><span style="font-weight:700;color:#1F2328">' + won(h.sent) + '원</span></div>' +
       (st.history ? '' : '<p class="note" style="margin:0">다른 연도는 시트의 대시보드 스크립트를 새로 바꾸면 보여요.</p>') + '</section>';
   }
+  // 시트의 '이자' 회비는 통장을 만든 뒤 쌓인 이자라 화면에서만 '누적 이자'로 보여 줌 (시트 이름은 가계부 기록의 연결 칸과 이자 계산이 쓰므로 그대로)
+  function dueName(n) { return n === '이자' ? '누적 이자' : n; }
   function viewSplit() {
     var d = state.data, st = d.settle || {}, du = d.dues || {};
     var people = (st.people || []).filter(function (p) { return p.name !== '합계'; });
@@ -521,7 +523,7 @@
     var dues = (du.items || []).map(function (x) {
       var hasGoal = x.target > 0;
       return '<div style="display:flex;flex-direction:column;gap:6px;padding:10px 0;border-bottom:1px solid #F0F1F3">' +
-        '<div class="row" style="font-size:14px"><span>' + esc(x.name) + '</span><span style="font-weight:700">' + won(x.balance) + '</span></div>' +
+        '<div class="row" style="font-size:14px"><span>' + esc(dueName(x.name)) + '</span><span style="font-weight:700">' + won(x.balance) + '</span></div>' +
         (hasGoal ? '<div class="progress"><span style="width:' + pct(Math.min(x.balance / x.target, 1), 1) + '"></span></div>' : '') +
         '<div class="row muted" style="font-size:11px"><span>' + (x.monthly ? '월 ' + won(x.monthly) + ' 적립' : '') + (x.yearOut ? ' · 올해 사용 ' + man(x.yearOut) : '') + '</span><span>' + (hasGoal ? '목표 ' + won(x.target) : (x.lastUsed ? '최근 사용 ' + esc(x.lastUsed.slice(5).replace('-', '/')) : '')) + '</span></div></div>';
     }).join('');
@@ -789,7 +791,7 @@
     history.replaceState(null, '', location.pathname + '#home');
   })();
 
-  if (window.PC) PC.init({ FOLIO: FOLIO, state: state, esc: esc, man: man, josa: josa, ymLabel: ymLabel, render: render, copyAmt: copyAmt, settleText: settleText, num: function (v) { return typeof v === 'number' ? v : Number(String(v || 0).replace(/[^0-9.-]/g, '')) || 0; }, isAdmin: function () { return !!(window.Admin && Admin.isAdmin()); } });
+  if (window.PC) PC.init({ FOLIO: FOLIO, dueName: dueName, state: state, esc: esc, man: man, josa: josa, ymLabel: ymLabel, render: render, copyAmt: copyAmt, settleText: settleText, num: function (v) { return typeof v === 'number' ? v : Number(String(v || 0).replace(/[^0-9.-]/g, '')) || 0; }, isAdmin: function () { return !!(window.Admin && Admin.isAdmin()); } });
   if (window.Admin) Admin.init({ conf: function () { return state.conf; }, render: render, refresh: refresh, esc: esc, closeSetup: function () { setupOpen = false; } });
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(function () {});
   render();
