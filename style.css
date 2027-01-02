@@ -228,6 +228,9 @@ body.pc #app{will-change:auto;transform:none}
 .todo div span{font-size:12px;color:#4B5563}
 .todo a{flex:none;font-size:12px;color:#2563EB;text-decoration:none;align-self:center}
 .due{display:flex;flex-direction:column;gap:4px;padding:8px 0;border-top:1px solid #F0F1F3;font-size:13.5px}
+.due>.row>b{white-space:nowrap}
+.sav-term{flex-wrap:wrap;gap:0 8px}
+.savs .due:first-child{border-top:0}
 .pc-people{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .pc-people .person b{font-size:16px}
 main.wide .lc .tip{white-space:normal;max-width:360px}

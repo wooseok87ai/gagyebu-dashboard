@@ -476,11 +476,7 @@
     var yearly = h2('연도별 순자산', yr.length ? esc(yr[0].year) + ' ~ ' + esc(yr[yr.length - 1].year) : '') + ys + '<p class="note">진한 막대 = 순자산, 연한 막대 = 총자산' + (yd ? ' · ' + esc(yd) : '') + '</p>';
 
     var sv = (d.savings || []);
-    var save = h2('적금 목표', '') + (sv.length ? sv.map(function (x) {
-      var p = x.target ? Math.min(1, x.balance / x.target) : 0;
-      return '<div class="due"><div class="row"><span>' + esc(x.name) + ' <span class="tiny">' + esc(x.owner) + (x.rate != null ? ' · 금리 ' + (x.rate * 100).toFixed(2) + '%' : '') + '</span></span><b>' + man(x.balance) + '</b></div>' +
-        (x.target ? '<div class="progress"><span style="width:' + (p * 100).toFixed(0) + '%;background:#3B5BA9"></span></div><div class="tiny">목표 ' + man(x.target) + '까지 ' + (p * 100).toFixed(0) + '%</div>' : '') + '</div>';
-    }).join('') : '<p class="note">저축 관리 탭에 적금이 없어요.</p>');
+    var save = h2('적금 목표', '') + (sv.length ? sv.map(H.savingItem).join('') : '<p class="note">저축 관리 탭에 적금이 없어요.</p>');
 
     return header('자산·투자', '', yearSelectNone()) + kpis +
       card(h2('계좌별 월말 잔액', esc((mo.labels[0] || '') + ' ~ ' + (mo.labels[li] || '')) + ' · 만 원') + table) +

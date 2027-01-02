@@ -456,10 +456,12 @@ function dashInvest_(ss) {
 function dashSavings_(ss) {
   var sh = dashSheet_(ss, DASH_SHEETS.saving);
   var v = sh.getRange(1, 1, Math.min(sh.getLastRow(), 60), 16).getValues();
+  var tz = ss.getSpreadsheetTimeZone();
   var hr = dashFindRow_(v, '계좌명');
   if (hr < 0) return [];
-  return dashReadTable_(v, hr, { name: 1, kind: 2, owner: 3, rate: 5, balance: 10, target: 12 }).map(function (r) {
-    return { name: String(r.name).trim(), kind: String(r.kind).trim(), owner: String(r.owner).trim(), balance: dashNum_(r.balance), target: dashNum_(r.target), rate: typeof r.rate === 'number' ? r.rate : null };
+  return dashReadTable_(v, hr, { name: 1, kind: 2, owner: 3, rate: 5, from: 6, to: 7, monthly: 9, balance: 10, target: 12 }).map(function (r) {
+    return { name: String(r.name).trim(), kind: String(r.kind).trim(), owner: String(r.owner).trim(), balance: dashNum_(r.balance), target: dashNum_(r.target), rate: typeof r.rate === 'number' ? r.rate : null,
+      from: dashStr_(r.from, tz), to: dashStr_(r.to, tz), monthly: dashNum_(r.monthly) };
   });
 }
 

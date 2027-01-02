@@ -389,7 +389,7 @@
       groups.map(function (g, i) { return '<div class="catrow" style="grid-template-columns:12px 1fr 44px auto"><span class="sq" style="background:' + gc(g, i) + '"></span><span>' + esc(g.name) + '</span><span class="pct">' + pct(g.now / (total || 1)) + '</span><span class="amt">' + man(g.now) + '</span></div>'; }).join('');
     var debtTotal = kpi['부채'] ? kpi['부채'].value : (d.debts ? d.debts.total : 0);
 
-    var sav = (d.savings || []).map(function (a) { return item(a.name, [a.owner, a.kind, a.rate ? '금리 ' + pct(a.rate, 2) : ''].filter(Boolean).join(' · '), won(a.balance)); }).join('');
+    var sav = (d.savings || []).map(savingItem).join('');
     var inv = (d.invest.accounts || []).map(function (a) { return item(a.name, [a.owner, a.rate != null ? '수익률 ' + (a.rate >= 0 ? '+' : '') + pct(a.rate, 1) : '', a.asOf ? a.asOf.slice(5).replace('-', '/') + ' 평가' : ''].filter(Boolean).join(' · '), won(a.value)); }).join('');
     var ik = d.invest.kpi || {};
     var debts = (d.debts.items || []).map(function (x) { return item(x.name, [x.owner, x.kind].filter(Boolean).join(' · '), won(x.balance != null ? x.balance : x.principal)); }).join('');
@@ -403,7 +403,7 @@
       (ik.value ? '<section class="card" style="gap:8px"><div class="row" style="align-items:center"><h2>투자·연금</h2><a class="folio-link" href="' + FOLIO + '">폴리오에서 보기</a></div>' +
         '<div class="row"><b>' + won(ik.value) + '</b><span class="' + (ik.gain < 0 ? 'down' : 'up') + '">' + manSigned(ik.gain) + (typeof ik.rate === 'number' ? ' (' + pct(ik.rate, 1) + ')' : '') + '</span></div>' +
         (inv ? '<div class="divider"><div class="list">' + inv + '</div></div>' : '') + '</section>' : '') +
-      (sav ? '<section class="card" style="gap:0"><h2 style="margin-bottom:4px">예·적금</h2><div class="list">' + sav + '</div></section>' : '') +
+      (sav ? '<section class="card" style="gap:0"><h2 style="margin-bottom:4px">예·적금</h2><div class="savs">' + sav + '</div></section>' : '') +
       (debts ? '<section class="card" style="gap:0"><div class="row" style="margin-bottom:4px"><h2>부채</h2><span class="muted">' + man(debtTotal) + '</span></div><div class="list">' + debts + '</div></section>' : '');
   }
   // 자산 탭: 자산 구분별로 켜고 끄는 칩 (시트 '월별 자산 성장'의 구분 줄을 그대로 씀)
@@ -464,6 +464,17 @@
   }
   function setWsel(a) { state.wsel = a; save(LS_WSEL, a); render(); }
 
+  // 예·적금 한 줄 (폰·PC 같이 씀): 잔액, 목표까지 몇 %, 시작 ~ 만기, 월 납입액
+  function savingItem(x) {
+    var ymd = function (s) { return /^\d{4}-\d{2}-\d{2}$/.test(s || '') ? s.replace(/-/g, '.') : ''; };
+    var p = x.target > 0 ? pct(Math.max(0, Math.min(1, x.balance / x.target))) : '';
+    var from = ymd(x.from), to = ymd(x.to);
+    var term = from && to ? from + ' ~ ' + to : from ? from + ' 시작' : to ? to + ' 만기' : '';
+    var sub = [x.owner, x.kind, x.rate ? '금리 ' + pct(x.rate, 2) : ''].filter(Boolean).join(' · ');
+    return '<div class="due"><div class="row"><span>' + esc(x.name) + ' <span class="tiny">' + esc(sub) + '</span></span><b>' + man(x.balance) + '</b></div>' +
+      (p ? '<div class="progress"><span style="width:' + p + ';background:#3B5BA9"></span></div><div class="tiny">목표 ' + man(x.target) + '까지 ' + p + '</div>' : '') +
+      (term || x.monthly > 0 ? '<div class="row tiny sav-term"><span>' + term + '</span>' + (x.monthly > 0 ? '<span>월 ' + won(x.monthly) + '원 납입</span>' : '') + '</div>' : '') + '</div>';
+  }
   function item(name, sub, amt) {
     return '<div class="item"><div class="name"><div>' + esc(name) + '</div>' + (sub ? '<div class="s">' + esc(sub) + '</div>' : '') + '</div><span class="amt">' + amt + '</span></div>';
   }
@@ -809,7 +820,7 @@
     history.replaceState(null, '', location.pathname + '#home');
   })();
 
-  if (window.PC) PC.init({ FOLIO: FOLIO, dueName: dueName, state: state, esc: esc, man: man, josa: josa, ymLabel: ymLabel, render: render, copyAmt: copyAmt, settleText: settleText, num: function (v) { return typeof v === 'number' ? v : Number(String(v || 0).replace(/[^0-9.-]/g, '')) || 0; }, isAdmin: function () { return !!(window.Admin && Admin.isAdmin()); } });
+  if (window.PC) PC.init({ FOLIO: FOLIO, dueName: dueName, savingItem: savingItem, state: state, esc: esc, man: man, josa: josa, ymLabel: ymLabel, render: render, copyAmt: copyAmt, settleText: settleText, num: function (v) { return typeof v === 'number' ? v : Number(String(v || 0).replace(/[^0-9.-]/g, '')) || 0; }, isAdmin: function () { return !!(window.Admin && Admin.isAdmin()); } });
   if (window.Admin) Admin.init({ conf: function () { return state.conf; }, render: render, refresh: refresh, esc: esc, closeSetup: function () { setupOpen = false; } });
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(function () {});
   render();
