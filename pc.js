@@ -294,6 +294,7 @@
       else if (done && (low = lowWallet(Number(String(st.month).slice(5))))) items.push(['warn', H.ymLabel(st.month) + ' 정산 이체가 빠진 것 같아요', low[0] + ' 잔액이 ' + sgn(low[1], comma) + '원이에요', admin ? ['#settle', '넣으러 가기'] : null]);
       else items.push([done ? 'ok' : 'warn', H.ymLabel(st.month) + ' 정산 ' + (done ? '끝' : '남았어요'), String(st.summary || '').replace(/추가저축\s*\([^)]*\)으?로/g, '추가저축계좌로'), admin && !done ? ['#settle', '정산하기'] : null]);
     }
+    if (admin) window.Admin.deposits().forEach(function (x) { items.push(['warn', '추가저축 ' + comma(x.a) + '원은 어느 달 저축인가요?', Number(x.d.slice(5, 7)) + '월 ' + Number(x.d.slice(8)) + '일에 들어왔고 정산 금액과 달라요', ['#settle', '고르기']]); });
     if (d.fixed && d.fixed.pending) items.push(['info', '고정 내역 ' + d.fixed.pending + '건이 들어갈 예정이에요', '가계부를 올릴 때 같이 들어가요', admin ? ['#fixed', '보기'] : null]);
     if (Number(d.year) < now.getFullYear()) items.push(['info', '아직 ' + d.year + '년을 보고 있어요', d.year + '년 12월 가계부와 정산을 끝낸 뒤, 설정에서 조회 연도를 ' + now.getFullYear() + '년으로 바꿔요', admin ? ['#admin', '바꾸러 가기'] : null]);
     return h2('할 일', Number(curYm.slice(5)) + '월 기준') + items.map(function (x) {

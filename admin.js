@@ -23,7 +23,7 @@
 
   /* ---------- 스크립트에 요청 ---------- */
   // 읽기만 하는 요청은 응답을 못 받으면(Failed to fetch) 잠깐 쉬고 두 번까지 다시 보냄. 시트에 쓰는 요청은 두 번 들어갈 수 있어 다시 보내지 않음
-  var READS = ['ping', 'history', 'vals', 'ledgerList', 'accounts', 'manualOpen', 'year', 'cats', 'settle', 'fixedList', 'duesCheck', 'plans'];
+  var READS = ['ping', 'history', 'vals', 'ledgerList', 'accounts', 'manualOpen', 'year', 'cats', 'settle', 'fixedList', 'duesCheck', 'plans', 'deposits'];   // deposits는 시트에 쓰기도 하지만 같은 입금을 두 번 적지 않음
   function send(url, opt, again) {
     return fetch(url, opt).catch(function () {
       if (again > 0) return new Promise(function (ok) { setTimeout(ok, again > 1 ? 1000 : 3000); }).then(function () { return send(url, opt, again - 1); });
@@ -49,6 +49,7 @@
      시트와 맞춰 본 뒤(ready)에만 저장·넣기 버튼이 켜져서, 옛 내용을 보고 고치거나 두 번 넣지 않아요. */
   var LS_KEEP = 'dash.admin.keep.v1.', AGE = 60 * 1000, epoch = 0, lastView = '', entered = false;
   var H = { data: null, busy: '', err: '' };   // 올리기 기록
+  var Q = { data: null, busy: '', err: '', pick: {} };   // 폴리오에 들어온 추가저축 입금
   var SC;   // 화면 이름 → { box, action, args, take, what }
   function boxes() {
     return SC || (SC = {
@@ -59,6 +60,7 @@
       accounts: { box: A, action: 'accounts', take: takeAccounts, what: '계좌를' },
       cats: { box: K, action: 'cats', take: takeCats, what: '분류를' },
       plans: { box: P, action: 'plans', take: takePlans, what: '회비·부채를' },
+      deps: { box: Q, action: 'deposits', take: function (d) { Q.data = d; }, what: '추가저축 입금을' },
       history: { box: H, action: 'history', take: function (d) { H.data = d; }, what: '기록을' },
       admin: { box: Y, action: 'year', take: takeYear, what: '조회 연도를' }   // 설정 화면의 조회 연도
     });
@@ -94,13 +96,14 @@
       localStorage.removeItem(LS_KEEP + k);
     });
     L.rows = []; A.form = null; K.form = null; P.form = null; T.done = null; F.done = null;
-    C.step = ''; C.fx = ''; C.ok = {}; localStorage.removeItem(LS_CLOSE);
+    Q.pick = {}; C.step = ''; C.fx = ''; C.ok = {}; localStorage.removeItem(LS_CLOSE);
   }
   // 화면에 새 내용을 담음 (받아 온 것, 또는 저장하고 돌려받은 것)
   function put(k, d) {
     var o = boxes()[k].box;
     o.req = (o.req || 0) + 1; o.ver = (o.ver || 0) + 1; o.loading = false; o.held = null; o.loadErr = '';
     SC[k].take(d); o.raw = rawOf(d); o.at = Date.now(); o.old = false; o.kept = false; keep(k);
+    if (k === 'deps') depsIn(d);
   }
   function pull(k) {
     var s = boxes()[k], o = s.box, ep = epoch, ver = o.ver, req = o.req = (o.req || 0) + 1;
@@ -139,6 +142,7 @@
   var preT = null;
   function stale(list) {
     if (list.indexOf(P) < 0 && !P.busy) list = list.concat(P);   // 회비·부채 화면은 기록, 고정 내역, 계좌, 연결을 모두 함께 보여 줌
+    if (list.indexOf(Q) < 0 && !Q.busy) list = list.concat(Q);   // 가계부가 바뀌면 물어볼 입금도 달라짐
     list.forEach(function (o) { o.old = true; o.ver = (o.ver || 0) + 1; o.loadErr = ''; });
     clearTimeout(preT); preT = setTimeout(prefetch, 1200);
   }
@@ -867,13 +871,37 @@
       .catch(function (e) { V.err = '짝을 저장하지 못했어요: ' + e.message; stale([V]); host.render(); });
   }
 
+  // ---------- 추가저축 입금 ----------
+  function depsIn(d) {
+    if (d.made && d.made.length) { stale([T, Y, F, L, H]); host.refresh(true); }
+    if (['', '#home', '#settle', '#close'].indexOf(location.hash || '') < 0) return;
+    setTimeout(function () { var back = grab(); host.render(); back(); }, 0);
+  }
+  function deposits() { return (Q.data && Q.data.ask) || []; }
+  function depCard() {
+    var d = Q.data, list = deposits();
+    if (!d || (!list.length && !Q.err && d.auto !== false)) return '';
+    return banner(Q.err) + (d.auto === false ? '<p class="note">추가저축 입금을 매일 저절로 확인하려면 스크립트 편집기에서 writeDeposits를 한 번 실행해 주세요. 지금은 이 화면을 열 때만 확인해요.</p>' : '') + (list.length ? '<section class="card"><h2>어느 달 저축인가요?</h2><p class="note" style="margin:0">폴리오에 들어온 입금이 정산 금액과 달라서 아직 적지 않았어요.</p>' + list.map(function (x) {
+      var v = Q.pick[x.id] || '';
+      return '<div class="adm-bar" style="margin:0"><div><b>' + comma(x.a) + '원</b> <span class="muted">' + esc(md(x.d)) + ' 입금</span></div><div class="row" style="gap:8px;align-items:center;flex-wrap:wrap"><select class="cell-sel" data-adm="dpick" data-k="' + esc(x.id) + '" aria-label="' + esc(md(x.d)) + ' 입금이 어느 달 저축인지"><option value="">골라 주세요</option>' +
+        x.options.map(function (o) { return '<option value="' + esc(o.v) + '"' + (o.v === v ? ' selected' : '') + '>' + esc(o.t) + '</option>'; }).join('') + '</select><button class="btn sm" data-adm="dsave" data-k="' + esc(x.id) + '"' + (!v || !ready(Q) ? ' disabled' : '') + '>' + (Q.busy === x.id ? '저장하는 중…' : '저장') + '</button></div></div>';
+    }).join('') + '</section>' : '');
+  }
+  function saveDep(id) {
+    if (!ready(Q) || !Q.pick[id]) return;
+    Q.busy = id; Q.err = ''; host.render();
+    api('depositSave', { id: id, v: Q.pick[id] }).then(function (d) { delete Q.pick[id]; Q.busy = ''; put('deps', d); stale([T, Y, F, L, H]); host.refresh(true); })
+      .catch(function (e) { Q.busy = ''; Q.err = '저장하지 못했어요: ' + e.message; stale([Q, T, Y, F, L, H]); })
+      .then(function () { host.render(); });
+  }
+
   // ---------- 정산 ----------
   function takeSettle(d) {
     T.data = d; if (!T.picked || !tMonth()) T.month = d.cur || (d.months.length ? d.months[d.months.length - 1].month : '');
   }
   function tMonth() { return T.data ? T.data.months.filter(function (m) { return m.month === T.month; })[0] || null : null; }
   function viewSettle() {
-    need('settle');
+    need('settle'); need('deps');
     var d = T.data;
     var top = head('정산', '둘의 그달 잉여금을 보고, 채워 주기 이체와 추가저축을 가계부에 넣어요. 시트의 정산 체크박스와 같은 일을 해요.', 0);
     if (!d) return top + again(T.loadErr, 'settle');
@@ -902,7 +930,7 @@
     var mlist = d.months.map(function (x) { return x.month; }).reverse();
     return top +
       '<div class="adm-bar"><div class="row" style="gap:10px;align-items:center">' + monthSel('tmonth', mlist, T.month) + (d.target ? '<span class="muted">추가저축 계좌: ' + esc(d.target) + '</span>' : '') + '</div>' + mark('settle') + '</div>' +
-      banner(T.err) + done +
+      banner(T.err) + done + depCard() +
       '<section class="card"><h2>' + esc(ymText(T.month)) + ' 잉여금</h2>' + ppl + (m.msg ? '<p class="note" style="margin:0">' + esc(m.msg.replace(/추가저축\s*\([^)]*\)으?로/g, '추가저축계좌로')) + '</p>' : '') + '</section>' +
       '<section class="card"><h2>가계부에 넣을 줄</h2>' + lines + (m.notes.length ? '<p class="note" style="margin:0">' + esc(m.notes.join(' · ')) + '</p>' : '') + '</section>' +
       '<p class="note">그달 가계부를 다 올린 뒤에 넣어 주세요. 이미 넣은 정산 이체나 추가저축이 있으면 그 줄은 건너뛰어요. 조회 연도의 달만 보여요. 다른 해는 <a href="#admin">설정</a>에서 조회 연도를 바꾸면 나와요.</p>' +
@@ -1855,9 +1883,10 @@
     }
     else if (a === 'insert') doInsert();
     else if (a === 'todash') { S.done = null; location.hash = '#home'; host.refresh(true); }
-    else if (a === 'again') { var ak = t.getAttribute('data-k'); if (boxes()[ak] && !SC[ak].box.busy) { SC[ak].box.old = true; pull(ak); } host.render(); }
+    else if (a === 'again') { var ak = t.getAttribute('data-k'); if (boxes()[ak] && !SC[ak].box.busy) { SC[ak].box.old = true; pull(ak); if (ak === 'settle' && !Q.busy) { Q.old = true; pull('deps'); } } host.render(); }
     else if (a === 'ypick') { Y.pick = Number(t.getAttribute('data-k')); Y.msg = ''; Y.err = ''; host.render(); }
     else if (a === 'ysave') saveYear();
+    else if (a === 'dsave') saveDep(t.getAttribute('data-k'));
     else if (a === 'icheck') checkDues();
     else if (a === 'isave') saveDues();
     else if (a === 'undo') {
@@ -1905,7 +1934,8 @@
   function change(t) {
     var a = t.getAttribute('data-adm');
     if (changeM(a, t) || change2(a, t) || change3(a, t) || change4(a, t) || change5(a, t) || changeC(a, t)) { paint(); return true; }
-    if (a === 'file') { readFile(t.files && t.files[0]); t.value = ''; }
+    if (a === 'dpick') { Q.pick[t.getAttribute('data-k')] = t.value; host.render(); }
+    else if (a === 'file') { readFile(t.files && t.files[0]); t.value = ''; }
     else if (a === 'edit') {
       var r = t.getAttribute('data-r'), f = t.getAttribute('data-f');
       S.edits[r + ':' + f] = t.value;
@@ -1954,7 +1984,7 @@
   window.Admin = {
     init: function (h) { host = h; restore(); setTimeout(prefetch, 500); },
     forget: function () { wipe(); },
-    on: on, wide: wide, isAdmin: isAdmin, side: side, view: view, click: click, change: change, listKey: listKey, keyCard: keyCard, duesBox: duesBox,
+    on: on, wide: wide, isAdmin: isAdmin, side: side, view: view, click: click, change: change, listKey: listKey, keyCard: keyCard, duesBox: duesBox, deposits: deposits,
     routes: ['close', 'upload', 'history', 'ledger', 'vals', 'settle', 'fixed', 'accounts', 'cats', 'plans', 'admin']
   };
 })();

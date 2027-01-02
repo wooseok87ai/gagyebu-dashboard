@@ -6,6 +6,7 @@
  * - 시트에 쓰는 곳: '앱 가져오기' B5:I (붙여넣기 칸)와 고친 칸, '가계부 기록' B:L + M(올린 묶음),
  *   '앱 기록' 탭(없으면 새로 만듦), '투자금 관리' 평가액 기록 T:W, '고정 내역' B:M 입력 칸.
  *   설정 화면에서 조회 연도를 바꾸면 '설정' 조회 연도 칸에 쓰고 '정산' E4(직접 지정)를 비워요. 수식 칸은 건드리지 않아요.
+ *   폴리오에 들어온 추가저축 입금이 정산 금액과 같으면 '가계부 기록'에 정산 줄을 넣어요 (매일 저녁 한 번, PC 화면을 열 때도).
  *   정산·회비 화면에서 회비 통장 총액을 적으면 늘어난 이자를 '가계부 기록'에 수입 한 줄로 넣어요.
  *   분류·결제수단 화면에서는 '설정' 분류 표·결제수단 표와 '앱 가져오기' 변환 규칙(AD:AG, AQ:AS)에 써요.
  *   예산 탭에서는 '설정' 지출 분류 표의 월 예산 줄(86행)에 써요.
@@ -65,6 +66,8 @@ function doPost(e) {
       case 'principalSave': res = admPrincipalSave_(ss, body); break;
       case 'settle': res = admSettle_(ss, body, false); break;
       case 'settleInsert': res = admSettle_(ss, body, true); break;
+      case 'deposits': res = admDeposits_(ss); break;
+      case 'depositSave': res = admDepositSave_(ss, body); break;
       case 'duesCheck': res = admDuesCheck_(ss, body); break;
       case 'duesInterest': res = admDuesInterest_(ss, body); break;
       case 'fixedList': res = admFixedMonth_(ss, body.month, function () { return admFixedList_(ss); }); break;
@@ -583,6 +586,165 @@ function admSettle_(ss, body, doInsert) {
   SpreadsheetApp.flush();
   var again = admSettleAll_(ss);
   return { ok: true, names: again.names, target: again.target, cur: again.cur, months: again.months.map(strip), done: { id: id, month: m.month, start: put.start, end: put.end, count: m.lines.length, sums: put.sums } };
+}
+
+// ---------- 추가저축 입금 맞추기 ----------
+// 폴리오('내 증권' 시트 '거래' 탭)에 들어온 추가저축 입금을 가계부 줄과 맞춰요.
+//  1) 가계부의 그달이나 전달에 같은 금액이 이미 있으면 끝난 것
+//  2) 없고, 전달이나 그달 정산의 추가저축 금액과 같으면 '가계부에 정산 넣기'와 똑같이 그달 말일로 넣음
+//  3) 금액이 다르면 넣지 않고 화면에서 어느 달 저축인지 물어봄. 고른 답은 스크립트 속성 DEPOSITS에 남김
+var ADM_DEP = { FROM: '2027-01-01', TAB: '거래', MIN: 1000, PROP: 'DEPOSITS', DAYS: 400 };
+function admYmAdd_(ym, n) { var d = new Date(Date.UTC(+ym.slice(0, 4), +ym.slice(5, 7) - 1 + n, 1)); return d.toISOString().slice(0, 7); }
+function admWon_(n) { return String(Math.round(n)).replace(/\B(?=(\d{3})+$)/g, ',') + '원'; }
+function admDepRows_(target) {
+  var props = PropertiesService.getScriptProperties(), at = props.getProperty('FOLIO_SHEET_ID') || props.getProperty('FOLIO_SHEET');
+  if (!at) return null;
+  var m = String(at).match(/\/d\/([a-zA-Z0-9_-]{20,})/), sh = SpreadsheetApp.openById(m ? m[1] : String(at).trim()).getSheetByName(ADM_DEP.TAB);
+  if (!sh) throw new Error("내 증권 시트에 '" + ADM_DEP.TAB + "' 탭이 없어요");
+  var n = sh.getLastRow() - 1, name = admFolioMapGet_()[target] || target, seen = {};
+  if (n < 1) return [];
+  var from = Utilities.formatDate(new Date(Date.now() - ADM_DEP.DAYS * 864e5), 'Asia/Seoul', 'yyyy-MM-dd');
+  if (from < ADM_DEP.FROM) from = ADM_DEP.FROM;
+  return sh.getRange(2, 2, n, 8).getValues().map(function (v) {   // B:I 날짜, 계좌, 구분, 종목코드, 종목명, 수량, 단가, 거래금액
+    var d = v[0] instanceof Date ? Utilities.formatDate(v[0], 'Asia/Seoul', 'yyyy-MM-dd') : String(v[0]).replace(/^'/, '').slice(0, 10);
+    return { d: d, acct: String(v[1]).replace(/^'/, ''), kind: String(v[2]), a: Math.round(admNum_(v[7]) || 0) };
+  }).filter(function (x) { return x.acct === name && x.kind === '입금' && x.d >= from && x.a >= ADM_DEP.MIN; })
+    .sort(function (a, b) { return a.d < b.d ? -1 : a.d > b.d ? 1 : 0; })
+    .map(function (x) { var k = x.d + '|' + x.a; seen[k] = (seen[k] || 0) + 1; return { id: k + '|' + seen[k], d: x.d, a: x.a }; });
+}
+// 맞추기만 하고 시트에는 쓰지 않아요. deps 입금, lines 가계부에서 추가저축 계좌로 들어간 줄, months 정산, state 전에 넣었거나 고른 것
+function admDepMatch_(deps, lines, months, state) {
+  var out = { done: [], put: [], ask: [] }, usedLine = {}, usedMonth = {};
+  var near = function (d) { var own = d.slice(0, 7); return [admYmAdd_(own, -1), own]; };   // 월초 입금은 전달 것을 먼저 봄
+  var line = function (d, a) { var ms = near(d); for (var i = 0; i < 2; i++) for (var j = 0; j < lines.length; j++) if (!usedLine[lines[j].r] && lines[j].a === a && lines[j].d.slice(0, 7) === ms[i]) return lines[j]; return null; };
+  var month = function (d, a) {
+    var ms = near(d);
+    for (var i = 0; i < 2; i++) for (var j = 0; j < months.length; j++) {
+      var m = months[j];
+      if (m.month === ms[i] && !usedMonth[m.month] && m.lines.some(function (l) { return l[1] === '저축/투자' && l[5] === a; })) return m;
+    }
+    return null;
+  };
+  var settle = function (list, d, a, had) {
+    var l = line(d, a), m;
+    if (l) { usedLine[l.r] = true; list.forEach(function (x) { out.done.push({ id: x.id, month: l.d.slice(0, 7) }); }); return true; }
+    if (had || !(m = month(d, a))) return false;
+    usedMonth[m.month] = true; out.put.push({ ids: list.map(function (x) { return x.id; }), d: d, a: a, month: m.month, lines: m.lines }); return true;
+  };
+  var left = deps.filter(function (x) {
+    var st = state[x.id];
+    if (settle([x], x.d, x.a, !!st)) return false;
+    if (st && !st.undone) { out.done.push({ id: x.id, month: st.m || '' }); return false; }
+    return true;
+  });
+  // 하루에 나눠 보낸 돈은 더해서도 맞춰 봄
+  var days = {};
+  left.forEach(function (x) { (days[x.d] = days[x.d] || []).push(x); });
+  Object.keys(days).sort().forEach(function (d) {
+    var g = days[d], sum = g.reduce(function (s, x) { return s + x.a; }, 0);
+    if (g.length > 1 && settle(g, d, sum, g.some(function (x) { return state[x.id]; }))) return;
+    out.ask = out.ask.concat(g);
+  });
+  out.ask = out.ask.map(function (x) { return { id: x.id, d: x.d, a: x.a, options: admDepOptions_(x, lines, months, usedLine) }; });
+  return out;
+}
+function admDepOptions_(x, lines, months, usedLine) {
+  var own = x.d.slice(0, 7), ms = [0, -1, -2, -3].map(function (n) { return admYmAdd_(own, n); }), out = [];
+  if (Number(x.d.slice(8)) <= 15) ms.splice(1, 0, ms.shift());   // 월초면 전달을 맨 위에
+  ms.forEach(function (ym, i) {
+    var nm = (ym.slice(0, 4) === own.slice(0, 4) ? '' : ym.slice(0, 4) + '년 ') + Number(ym.slice(5)) + '월';
+    var have = lines.filter(function (l) { return l.t === '저축/투자' && l.d.slice(0, 7) === ym; });
+    if (i < 2) have.filter(function (l) { return !usedLine[l.r]; }).forEach(function (l) { out.push({ v: 'fix:' + l.r + ':' + l.a, t: nm + '에 적힌 ' + admWon_(l.a) + '을 이 금액으로 고치기' }); });
+    var m = months.filter(function (y) { return y.month === ym; })[0];
+    out.push({ v: 'add:' + ym, t: nm + ' 저축으로 ' + (have.length ? '한 줄 더 ' : '') + '적기' + (!have.length && m && m.send > 0 ? ' (정산 금액 ' + admWon_(m.send) + ')' : '') });
+    // 저축과 다른 돈을 한 번에 넣은 때
+    if (!have.length && m && m.send > 0 && Math.round(m.send) < x.a) out.push({ v: 'part:' + ym + ':' + Math.round(m.send), t: nm + ' 저축으로 정산 금액 ' + admWon_(m.send) + '만 적기' });
+  });
+  out.push({ v: 'skip', t: '적지 않기 (저축이 아니거나 이미 적었어요)' });
+  return out;
+}
+function admDepState_(ss) {
+  var st = {}, old = Utilities.formatDate(new Date(Date.now() - (ADM_DEP.DAYS + 30) * 864e5), 'Asia/Seoul', 'yyyy-MM-dd');
+  try { st = JSON.parse(PropertiesService.getScriptProperties().getProperty(ADM_DEP.PROP) || '{}'); } catch (e) { /* 처음부터 */ }
+  Object.keys(st).forEach(function (k) { if (k.slice(0, 10) < old) delete st[k]; });
+  if (Object.keys(st).some(function (k) { return st[k].b; })) {   // 올리기 기록에서 되돌린 것은 다시 넣지 않고 물어봄
+    var back = {};
+    admHistory_(ss).items.forEach(function (x) { if (x.status === '되돌림') back[x.id] = true; });
+    Object.keys(st).forEach(function (k) { if (st[k].b && back[st[k].b]) st[k].undone = true; else delete st[k].undone; });
+  }
+  return st;
+}
+function admDepKeep_(st) { PropertiesService.getScriptProperties().setProperty(ADM_DEP.PROP, JSON.stringify(st)); }
+function admDepLook_(ss) {
+  var all = admSettleAll_(ss), tz = admTz_(ss);
+  if (!all.target) return null;
+  var deps = admDepRows_(all.target);
+  if (deps === null) return null;
+  var last = admLedgerLast_(ss), lines = [];
+  if (last >= ADM.L_FIRST) ss.getSheetByName(ADM.LEDGER).getRange(ADM.L_FIRST, 2, last - ADM.L_FIRST + 1, ADM.L_COLS).getValues().forEach(function (v, i) {
+    if (v[0] instanceof Date && v[8] === all.target && (v[1] === '저축/투자' || v[1] === '이체')) lines.push({ r: ADM.L_FIRST + i, d: admYmd_(v[0], tz), t: v[1], a: Math.round(Number(v[5]) || 0) });
+  });
+  var st = admDepState_(ss);
+  return { all: all, deps: deps, lines: lines, st: st, res: admDepMatch_(deps, lines, all.months, st) };
+}
+function admDeposits_(ss) {
+  var auto = admDepTrigger_(), x = admDepLook_(ss), made = [];
+  if (!x) return { ok: true, linked: false, ask: [] };
+  x.res.put.forEach(function (p) {
+    var id = admBatchId_(ss), put = admAppend_(ss, p.lines, id, '추가저축 입금 ' + p.d + ' → ' + p.month + ' 정산', 0, p.lines.length, 0);
+    if (!put.ok) throw new Error(put.error);
+    p.ids.forEach(function (k) { x.st[k] = { m: p.month, b: id }; });
+    admDepKeep_(x.st);   // 한 건씩 바로 남겨서 중간에 멈춰도 다시 넣지 않음
+    made.push({ id: id, month: p.month, a: p.a, count: p.lines.length });
+  });
+  if (made.length) { admDashCacheClear_(); SpreadsheetApp.flush(); }
+  return { ok: true, linked: true, auto: auto, target: x.all.target, ask: x.res.ask, last: x.deps.length ? x.deps[x.deps.length - 1].d : '', made: made };
+}
+function admDepositSave_(ss, body) {
+  var x = admDepLook_(ss), q = x && x.res.ask.filter(function (y) { return y.id === body.id; })[0];
+  if (!q) return { ok: false, error: '이 입금은 이미 정리됐어요. 시트에서 다시 읽어 주세요' };
+  var v = String(body.v || ''), o = q.options.filter(function (y) { return y.v === v; })[0];
+  if (!o) return { ok: false, error: '그사이 가계부가 바뀌었어요. 다시 골라 주세요' };
+  var saved = { m: '' };
+  if (v.indexOf('add:') === 0 || v.indexOf('part:') === 0) {
+    var ym = v.split(':')[1], amt = Number(v.split(':')[2]) || q.a, y = +ym.slice(0, 4), mo = +ym.slice(5), names = admDepWallet_(ss, x.all);
+    if (!names) return { ok: false, error: '급여통장(설정 단기자산)을 찾지 못했어요' };
+    var day = ym === q.d.slice(0, 7) ? admDateIn_(q.d) : new Date(y, mo, 0);   // 지난 달 저축은 그달 말일, 이번 달 저축은 입금한 날
+    var id = admBatchId_(ss), put = admAppend_(ss, [[day, '저축/투자', '', '', '추가저축', amt, '', names, x.all.target, '', q.d + ' 입금' + (amt === q.a ? '' : ' ' + admWon_(q.a) + ' 중')]], id, '추가저축 입금 ' + q.d + ' → ' + ym, 1, 0, 0);
+    if (!put.ok) return put;
+    saved = { m: ym, b: id };
+  } else if (v.indexOf('fix:') === 0) {
+    var r = Number(v.split(':')[1]), was = Number(v.split(':')[2]), lg = ss.getSheetByName(ADM.LEDGER), memo = String(lg.getRange(r, 12).getValue() || '');
+    lg.getRange(r, 7).setValue(q.a);
+    lg.getRange(r, 12).setValue((memo ? memo + ' / ' : '') + q.d + ' 입금 금액으로 고침 (전: ' + admWon_(was) + ')');
+    admLogSheet_(ss).appendRow([admBatchId_(ss), new Date(), '추가저축 ' + r + '행 ' + admWon_(was) + ' → ' + admWon_(q.a), 0, 0, 0, r, r, '고침', '', '', '', '']);
+    saved.m = x.lines.filter(function (l) { return l.r === r; })[0].d.slice(0, 7);
+  }
+  x.st[q.id] = saved; admDepKeep_(x.st);
+  admDashCacheClear_(); SpreadsheetApp.flush();
+  return admDeposits_(ss);
+}
+// 추가저축을 내보내는 급여통장: 추가저축 계좌 소유자의 통장, 소유자가 공동이면 첫 번째 사람의 통장 (정산 넣기와 같음)
+function admDepWallet_(ss, all) {
+  var acc = ss.getSheetByName('설정').getRange('B38:E67').getValues(), t = acc.filter(function (v) { return v[0] === all.target; })[0];
+  var who = t && all.names.indexOf(t[3]) >= 0 ? t[3] : all.names[0], own = acc.filter(function (v) { return v[0] !== '' && v[2] === '단기자산' && v[3] === who; });
+  var w = own.filter(function (v) { return String(v[0]).indexOf('급여') >= 0; })[0] || own[0];
+  return w ? String(w[0]) : '';
+}
+// 매일 저녁 8시대에 한 번 (iMac이 폴리오에 새 거래를 적은 뒤). 처음 쓸 때 저절로 걸려요
+function admDepTrigger_() {
+  try {
+    if (!ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'writeDeposits'; }))
+      ScriptApp.newTrigger('writeDeposits').timeBased().everyDays(1).atHour(20).inTimezone('Asia/Seoul').create();
+    return true;
+  } catch (e) { return false; }
+}
+/** 매일 저절로 실행돼요. 편집기에서 직접 한 번 실행해도 되고, 같은 입금을 두 번 적지 않아요. */
+function writeDeposits() {
+  var lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try { var r = admDeposits_(SpreadsheetApp.getActiveSpreadsheet()); Logger.log('새로 적은 정산 ' + (r.made || []).length + '건, 물어볼 입금 ' + r.ask.length + '건'); }
+  finally { lock.releaseLock(); }
 }
 
 // ---------- 회비 통장 이자 ----------
