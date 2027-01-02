@@ -50,7 +50,8 @@
       fixed: { box: F, action: 'fixedList', args: function () { return F.picked ? { month: F.month } : {}; }, take: takeFixed, what: '고정 내역을' },
       accounts: { box: A, action: 'accounts', take: takeAccounts, what: '계좌를' },
       cats: { box: K, action: 'cats', take: takeCats, what: '분류를' },
-      history: { box: H, action: 'history', take: function (d) { H.data = d; }, what: '기록을' }
+      history: { box: H, action: 'history', take: function (d) { H.data = d; }, what: '기록을' },
+      admin: { box: Y, action: 'year', take: takeYear, what: '조회 연도를' }   // 설정 화면의 조회 연도
     });
   }
   function ready(o) { return !!(o.data && !o.old && !o.loading && !o.busy); }
@@ -182,7 +183,7 @@
   }
   // 다시 그리기 전에 적던 글자를 담아 두고, 그린 뒤 그 칸으로 돌아감
   function grab() {
-    var a = document.activeElement, at = null, st = null, url = (document.getElementById('folio-url') || {}).value;
+    var a = document.activeElement, at = null, st = null, url = (document.getElementById('folio-url') || {}).value, key = (document.getElementById('adm-key') || {}).value;
     if (a && a.matches && a.matches('#app input, #app select')) {
       at = ['id', 'data-adm', 'data-k', 'data-f'].map(function (n) { return [n, a.getAttribute(n)]; });
       try { st = a.selectionStart; } catch (e) { /* 체크박스 등 */ }
@@ -190,6 +191,7 @@
     }
     return function () {
       var u = document.getElementById('folio-url'); if (u && url) u.value = url;
+      var kEl = document.getElementById('adm-key'); if (kEl && key != null) kEl.value = key;
       if (!at) return;
       var el = Array.prototype.filter.call(document.querySelectorAll('#app input, #app select'), function (x) { return at.every(function (p) { return x.getAttribute(p[0]) === p[1]; }); })[0];
       if (!el) return;
@@ -585,37 +587,36 @@
   }
   // 조회 연도: 시트 설정 탭의 '조회 연도'를 앱에서 바꿈
   var Y = { data: null, pick: 0, busy: '', err: '', msg: '' };
-  function loadYear() {
-    Y.busy = '불러오는 중'; Y.err = '';
-    api('year').then(function (d) { Y.data = d; Y.pick = d.year; })
-      .catch(function (e) { Y.err = e.message === '모르는 요청이에요' ? '조회 연도를 바꾸려면 시트의 관리_API 스크립트를 새 판으로 바꾸고 새 버전으로 배포해 주세요.' : '조회 연도를 받지 못했어요 (' + e.message + ')'; })
-      .then(function () { Y.busy = ''; host.render(); });
+  function takeYear(d) {   // 새 내용으로 바꿔도 골라 둔 연도는 지킴
+    var picked = Y.data && Y.pick !== Y.data.year && d.years.indexOf(Y.pick) >= 0;
+    Y.data = d; if (!picked) Y.pick = d.year;
   }
   function yearCard() {
-    if (!Y.data && !Y.busy && !Y.err) loadYear();
+    need('admin');
     var d = Y.data, top = '<section class="card adm-key"><h2>조회 연도</h2>';
-    if (!d) return top + again(Y.err, 'year') + '</section>';
+    if (!d) return top + again(Y.loadErr, 'admin') + '</section>';
     var diff = Y.pick !== d.year, open = Y.pick > d.year ? d.open : [];
     var warn = open.length ? '<div class="banner" role="status"><b>' + d.year + '년에 아직 끝나지 않은 달이 있어요</b>' + open.map(function (o) {
       return '<div>' + esc(ymText(o.month)) + ': ' + (o.why === 'empty' ? '가계부가 비어 있어요. <a href="#upload">가계부 올리기</a>' : '추가저축 ' + comma(o.amount) + '원을 아직 안 넣었어요. <a href="#settle">정산하기</a>') + '</div>';
     }).join('') + '<div>정산은 조회 연도의 달만 할 수 있어서, 먼저 끝내고 바꾸는 게 좋아요.</div></div>' : '';
     return top + '<p class="note">자산, 저축, 부채, 정산을 어느 해 기준으로 볼지 정해요. 시트와 휴대폰에도 똑같이 바뀌고, 기록은 지워지지 않아요. 언제든 되돌릴 수 있어요.</p>' +
       '<div class="chips" role="group" aria-label="조회 연도">' + d.years.map(function (y) { return '<button class="chip" data-adm="ypick" data-k="' + y + '" aria-pressed="' + (y === Y.pick) + '"' + (Y.busy ? ' disabled' : '') + '>' + y + '년' + (y === d.year ? ' (지금)' : '') + '</button>'; }).join('') + '</div>' +
-      warn + banner(Y.err) + banner(Y.msg, 'ok') +
-      '<div class="foot-btns"><button class="btn sm" data-adm="ysave"' + (!diff || Y.busy ? ' disabled' : '') + '>' + (Y.busy === '저장' ? '바꾸는 중…' : !diff ? '바꿀 연도를 골라 주세요' : open.length ? '그래도 ' + Y.pick + '년으로 바꾸기' : Y.pick + '년으로 바꾸기') + '</button></div></section>';
+      warn + banner(Y.err) + banner(Y.msg, 'ok') + mark('admin') +
+      '<div class="foot-btns"><button class="btn sm" data-adm="ysave" data-sync="ysave"' + (!diff || !ready(Y) ? ' disabled' : '') + '>' + (Y.busy === '저장' ? '바꾸는 중…' : !diff ? '바꿀 연도를 골라 주세요' : open.length ? '그래도 ' + Y.pick + '년으로 바꾸기' : Y.pick + '년으로 바꾸기') + '</button></div></section>';
   }
   function saveYear() {
-    var d = Y.data; if (!d || Y.busy || Y.pick === d.year) return;
+    var d = Y.data; if (!ready(Y) || Y.pick === d.year) return;
     var to = Y.pick;
     Y.busy = '저장'; Y.err = ''; Y.msg = ''; host.render();
     // 화면에 안내를 보여 준 상태에서 눌렀을 때만 그대로 진행. 그사이 새로 생긴 달이 있으면 스크립트가 멈추고 알려 줘요
     api('yearSave', { year: to, force: to > d.year && d.open.length > 0 }).then(function (r) {
-      Y.data = r; Y.pick = r.year; Y.msg = r.year + '년으로 바꿨어요. 정산할 달도 ' + r.year + '년에 맞췄어요.';
+      put('admin', r); Y.pick = r.year; Y.msg = r.year + '년으로 바꿨어요. 정산할 달도 ' + r.year + '년에 맞췄어요.';
       drop(T); localStorage.removeItem(LS_KEEP + 'settle'); T.month = ''; T.picked = false; T.done = null; T.err = ''; stale([T, F, H]);
       host.refresh(true);
     }).catch(function (e) {
       Y.err = '바꾸지 못했어요: ' + e.message;
       if (e.data && e.data.open) d.open = e.data.open;
+      stale([Y]);
     }).then(function () { Y.busy = ''; host.render(); });
   }
   function keyCard() {
@@ -842,8 +843,8 @@
   function insertSettle() {
     if (!ready(T)) return;
     T.busy = '넣기'; T.err = ''; host.render();
-    api('settleInsert', { month: T.month }).then(function (d) { T.picked = true; put('settle', d); T.done = d.done; stale([F, L, H]); host.refresh(true); })
-      .catch(function (e) { T.err = '넣지 못했어요: ' + e.message; stale([T, F, L, H]); })
+    api('settleInsert', { month: T.month }).then(function (d) { T.picked = true; put('settle', d); T.done = d.done; stale([Y, F, L, H]); host.refresh(true); })
+      .catch(function (e) { T.err = '넣지 못했어요: ' + e.message; stale([T, Y, F, L, H]); })
       .then(function () { T.busy = ''; host.render(); });
   }
 
@@ -954,8 +955,8 @@
   function insertFixed() {
     if (!ready(F)) return;
     F.busy = '넣기'; F.err = ''; F.msg = ''; host.render();
-    api('fixedInsert', { month: F.month }).then(function (d) { F.edit = {}; F.del = {}; put('fixed', d); F.done = d.done; stale([T, L, H]); host.refresh(true); })
-      .catch(function (e) { F.err = '넣지 못했어요: ' + e.message; stale([F, T, L, H]); })
+    api('fixedInsert', { month: F.month }).then(function (d) { F.edit = {}; F.del = {}; put('fixed', d); F.done = d.done; stale([T, Y, L, H]); host.refresh(true); })
+      .catch(function (e) { F.err = '넣지 못했어요: ' + e.message; stale([F, T, Y, L, H]); })
       .then(function () { F.busy = ''; host.render(); });
   }
   function click2(a, t) {
@@ -1108,7 +1109,7 @@
     });
     L.busy = '저장'; L.err = ''; L.msg = ''; host.render();
     api('ledgerSave', { rows: rows }).then(function (d) {
-      L.edit = {}; L.del = {}; put('ledger', d); stale([T, F, H]);
+      L.edit = {}; L.del = {}; put('ledger', d); stale([T, Y, F, H]);
       var c = d.count; L.msg = '저장했어요 (고침 ' + c.change + (c.del ? ' · 지움 ' + c.del : '') + ')' + (c.skip ? ' · 시트에서 그사이 바뀐 ' + c.skip + '줄(' + d.skipped.join(', ') + '행)은 건너뛰었어요' : '');
       host.refresh(true);
     }).catch(function (e) { L.err = '저장하지 못했어요: ' + e.message; stale([L]); })
@@ -1193,7 +1194,7 @@
     A.busy = '저장'; A.formErr = ''; host.render();
     api('accountSave', body).then(function (d) {
       A.form = null; put('accounts', d); A.msg = (f.r ? d.saved.name + '을(를) 고쳤어요' : d.saved.name + '을(를) 설정 탭 ' + d.saved.r + '행에 추가했어요') + (d.saved.notes.length ? ' · ' + d.saved.notes.join(' · ') : '');
-      stale([F, V, L, T, H]); host.refresh(true);
+      stale([F, V, L, T, Y, H]); host.refresh(true);
     }).catch(function (e) { A.formErr = e.message; stale([A]); })
       .then(function () { A.busy = ''; host.render(); });
   }
@@ -1431,15 +1432,15 @@
     }
     else if (a === 'insert') doInsert();
     else if (a === 'todash') { S.done = null; location.hash = '#home'; host.refresh(true); }
-    else if (a === 'again') { var ak = t.getAttribute('data-k'); if (ak === 'year') Y.err = ''; else if (boxes()[ak] && !SC[ak].box.busy) { SC[ak].box.old = true; pull(ak); } host.render(); }
+    else if (a === 'again') { var ak = t.getAttribute('data-k'); if (boxes()[ak] && !SC[ak].box.busy) { SC[ak].box.old = true; pull(ak); } host.render(); }
     else if (a === 'ypick') { Y.pick = Number(t.getAttribute('data-k')); Y.msg = ''; Y.err = ''; host.render(); }
     else if (a === 'ysave') saveYear();
     else if (a === 'undo') {
       var id = t.getAttribute('data-id');
       if (S.undoAsk !== id) { S.undoAsk = id; host.render(); setTimeout(function () { if (S.undoAsk === id) { S.undoAsk = ''; host.render(); } }, 5000); return; }
       S.undoAsk = ''; S.busy = '되돌리는 중'; S.err = ''; host.render();
-      api('undo', { id: id }).then(function () { if (S.done && S.done.id === id) S.done = null; stale([T, F, L, H]); host.refresh(true); })
-        .catch(function (e) { S.err = '되돌리지 못했어요 (' + e.message + ')'; stale([T, F, L, H]); })
+      api('undo', { id: id }).then(function () { if (S.done && S.done.id === id) S.done = null; stale([T, Y, F, L, H]); host.refresh(true); })
+        .catch(function (e) { S.err = '되돌리지 못했어요 (' + e.message + ')'; stale([T, Y, F, L, H]); })
         .then(function () { S.busy = ''; host.render(); });
     }
     else if (a === 'keysave') {
@@ -1466,12 +1467,12 @@
     var manual = mine.map(function (o) { var x = { force: !!o.force }; ['d', 't', 'c', 's', 'n', 'a', 'p', 'o', 'i', 'l', 'm'].forEach(function (f) { x[f] = o[f]; }); return x; });
     (p.manual ? api('manualInsert', { manual: manual }) : api('insert', { id: p.id, edits: edits, skip: pick(S.skip), take: pick(S.take), skipFixed: pick(S.skipFixed), manual: manual }))
       .then(function (d) {
-        mReset(); S.done = d; S.pv = null; S.step = 'pick'; stale([T, F, L, H]);
+        mReset(); S.done = d; S.pv = null; S.step = 'pick'; stale([T, Y, F, L, H]);
         location.hash = '#history';
         host.refresh(true);
       })
       .catch(function (e) {
-        S.err = '입력하지 못했어요: ' + e.message; stale([T, F, L, H]);
+        S.err = '입력하지 못했어요: ' + e.message; stale([T, Y, F, L, H]);
         ((e.data && e.data.dups) || []).forEach(function (i) { if (mine[i]) M.have[mKey(mine[i])] = true; });   // 그사이 시트에 생긴 같은 내역
       })
       .then(function () { S.busy = ''; host.render(); });
@@ -1510,8 +1511,8 @@
   document.addEventListener('drop', drop);
   window.addEventListener('beforeunload', function (e) { if (S.busy || M.rows.length) { e.preventDefault(); e.returnValue = ''; } });
 
-  // 설정 화면을 나가면 다음에 열 때 조회 연도와 남은 정산을 새로 읽어요
-  window.addEventListener('hashchange', function () { lastView = ''; if ((location.hash || '').slice(1) !== 'admin' && Y.busy !== '저장') { Y.data = null; Y.err = ''; Y.msg = ''; } });
+  // 설정 화면을 나가면 고르다 만 연도와 안내는 지워요 (받아 둔 내용은 남겨서 다음에 바로 보여 줌)
+  window.addEventListener('hashchange', function () { lastView = ''; if ((location.hash || '').slice(1) !== 'admin' && !Y.busy) { Y.pick = Y.data ? Y.data.year : 0; Y.err = ''; Y.msg = ''; } });
 
   var resizeT = null;
   window.addEventListener('resize', function () { clearTimeout(resizeT); resizeT = setTimeout(function () { if (host) host.render(); }, 150); });
