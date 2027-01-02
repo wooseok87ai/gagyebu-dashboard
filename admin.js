@@ -1,4 +1,4 @@
-/* 뿡이네 한눈에 · PC 관리 모드 (1단계: 가계부 올리기 · 올리기 기록 · 되돌리기 / 2단계: 월말 평가액 · 정산 · 고정 내역 / 3단계: 가계부 내역 · 계좌·자산 / 4단계: 분류·결제수단)
+/* 뿡이네 한눈에 · PC 관리 모드 (1단계: 가계부 올리기 · 올리기 기록 · 되돌리기 / 2단계: 월말 평가액 · 정산 · 고정 내역 / 3단계: 가계부 내역 · 계좌·자산 / 4단계: 분류·결제수단 / 월 마감: 네 단계를 한 화면에서)
    관리자 키가 이 PC에 저장되어 있고 화면이 넓을 때만 켜져요. 휴대폰은 지금처럼 보기만 해요. */
 (function () {
   'use strict';
@@ -94,6 +94,7 @@
       localStorage.removeItem(LS_KEEP + k);
     });
     L.rows = []; A.form = null; K.form = null; P.form = null; T.done = null; F.done = null;
+    C.step = ''; C.fx = ''; C.ok = {}; localStorage.removeItem(LS_CLOSE);
   }
   // 화면에 새 내용을 담음 (받아 온 것, 또는 저장하고 돌려받은 것)
   function put(k, d) {
@@ -108,11 +109,11 @@
     api(s.action, s.args ? s.args() : {}).then(function (d) {
       if (!mine()) return;
       if (ver !== o.ver) { pull(k); return; }   // 받는 사이에 저장한 게 있으면 그 전 내용일 수 있어 다시 받음
-      if (o.data && o.raw === rawOf(d)) { o.loading = false; o.old = false; o.kept = false; o.at = Date.now(); keep(k); sync(k); prefetch(); return; }
+      if (o.data && o.raw === rawOf(d)) { o.loading = false; o.old = false; o.kept = false; o.at = Date.now(); keep(k); sync(k); paint(); prefetch(); return; }
       o.held = d; settleIn(k, mine, ver);
     }).catch(function (e) {
       if (!mine()) { if (ep !== epoch && host) host.render(); return; }
-      o.loading = false; o.loadErr = e.message === '모르는 요청이에요' ? '이 화면을 쓰려면 시트의 관리_API 스크립트를 새 판으로 바꾸고 새 버전으로 배포해 주세요.' : s.what + ' 받지 못했어요 (' + e.message + ')'; if (o.data) sync(k); else if (shown(k)) host.render(); prefetch();
+      o.loading = false; o.loadErr = e.message === '모르는 요청이에요' ? '이 화면을 쓰려면 시트의 관리_API 스크립트를 새 판으로 바꾸고 새 버전으로 배포해 주세요.' : s.what + ' 받지 못했어요 (' + e.message + ')'; if (o.data) sync(k); else if (shown(k)) host.render(); paint(); prefetch();
     });
   }
   // 적는 중이거나 목록을 펼친 중이면 잠깐 기다렸다가 새 내용으로 바꿈
@@ -122,7 +123,7 @@
     if (ver !== o.ver) { pull(k); return; }
     var asked = k === 'fixed' && o.data && F.month !== o.data.month;   // 직접 달을 바꾼 것이면 기다리지 않음
     if (shown(k) && o.data && !asked && !quiet()) { setTimeout(function () { settleIn(k, mine, ver); }, 300); return; }
-    if (!shown(k)) put(k, d);
+    if (!shown(k)) { put(k, d); paint(); }
     else {
       var back = grab();
       put(k, d); host.render(); back();
@@ -147,7 +148,7 @@
     var ks = Object.keys(boxes()), n = ks.filter(function (k) { return SC[k].box.loading; }).length;
     ks.forEach(function (k) {
       var o = SC[k].box;
-      if (n >= 3 || o.loading || o.busy || o.loadErr || (o.data && !o.old) || (k === 'fixed' && F.picked)) return;
+      if (n >= 3 || o.loading || o.busy || o.loadErr || (o.data && !o.old) || (k === 'fixed' && F.picked && !inClose())) return;   // 월 마감에서는 마감하는 달로 다시 받음
       n++; pull(k); sync(k);
     });
   }
@@ -155,7 +156,7 @@
   // 내용이 그대로면 표는 두고 확인 표시와 버튼만 바꿈 (적던 글자나 펼친 목록이 사라지지 않게)
   function sync(k) {
     if (!shown(k)) return;
-    var t = document.createElement('div'); t.innerHTML = view(k);
+    var t = document.createElement('div'); t.innerHTML = view(inClose() ? 'close' : k);
     var now = {}; Array.prototype.forEach.call(t.querySelectorAll('[data-sync]'), function (el) { now[el.getAttribute('data-sync')] = el; });
     Array.prototype.forEach.call(document.querySelectorAll('#app [data-sync]'), function (el) { var x = now[el.getAttribute('data-sync')]; if (x && x.outerHTML !== el.outerHTML) el.replaceWith(x); });
   }
@@ -210,6 +211,7 @@
     };
   }
   document.addEventListener('visibilitychange', function () {   // 시트를 고치고 돌아왔을 때 보던 화면을 다시 맞춤
+    if (document.visibilityState === 'visible' && on() && inClose()) cFresh();
     var o = document.visibilityState === 'visible' && on() && boxes()[lastView] && SC[lastView].box;
     if (!o || !shown(lastView) || o.busy || o.loading || Date.now() - (o.at || 0) < AGE) return;
     o.old = true; pull(lastView); sync(lastView);
@@ -255,7 +257,7 @@
       if (!rows.length) throw new Error('파일에서 내역을 찾지 못했어요');
       return api('preview', { file: file.name, rows: rows });
     }).then(function (d) {
-      S.pv = d; S.edits = {}; S.skip = {}; S.take = {}; S.skipFixed = {}; S.filter = 'all'; S.step = 'preview'; mReset(); stale([F]);
+      S.pv = d; S.edits = {}; S.skip = {}; S.take = {}; S.skipFixed = {}; S.filter = 'all'; S.step = 'preview'; mReset(); cSkipFixed(); stale([F]);
     }).catch(function (e) { S.err = e.message; })
       .then(function () { S.busy = ''; host.render(); });
   }
@@ -310,7 +312,7 @@
 
   /* ---------- 화면: 왼쪽 메뉴 ---------- */
   var MENU = [
-    ['home', '대시보드'], ['upload', '가계부 올리기'], ['history', '올리기 기록'],
+    ['home', '대시보드'], ['close', '월 마감'], ['upload', '가계부 올리기'], ['history', '올리기 기록'],
     ['ledger', '가계부 내역'], ['vals', '월말 평가액'], ['settle', '정산'], ['fixed', '고정 내역'], ['accounts', '계좌·자산'], ['cats', '분류·결제수단'], ['plans', '회비·부채·원금'],
     ['admin', '설정']
   ];
@@ -340,6 +342,7 @@
     }).join('') + '</ol>';
   }
   function head(title, sub, n) {
+    if (inClose()) return title === '월 마감' ? '' : '<div><h2>' + esc(title) + '</h2><p class="adm-sub">' + esc(sub) + '</p></div>';   // 월 마감 안에 들어간 화면은 작은 제목만
     return '<header class="adm-head"><div><h1>' + esc(title) + '</h1><p class="adm-sub">' + esc(sub) + '</p></div>' + (n ? steps(n) : '') + '</header>';
   }
   function viewUpload() {
@@ -691,16 +694,19 @@
   }
 
   function view(route) {
-    if (route !== lastView) { lastView = route; entered = true; }
-    var o = boxes()[route] && SC[route].box;
+    if (route === 'close') cStart();
+    var k = route === 'close' ? C.step || 'close' : route;   // 월 마감은 지금 단계의 화면을 그대로 넣어 보여 줌
+    if (k !== lastView) { lastView = k; entered = true; }
+    var o = boxes()[k] && SC[k].box;
     try { return draw(route); }
     catch (e) {   // 예전 모양으로 남겨 둔 내용이라 못 그리면 버리고 새로 받음
       if (!o || !o.kept) throw e;
-      drop(o); o.kept = false; localStorage.removeItem(LS_KEEP + route);
+      drop(o); o.kept = false; localStorage.removeItem(LS_KEEP + k);
       return draw(route);
     }
   }
   function draw(route) {
+    if (route === 'close') return viewClose();
     if (route === 'upload') return viewUpload();
     if (route === 'history') return viewHistory();
     if (route === 'vals') return viewVals();
@@ -723,6 +729,7 @@
   function ymText(ym) { var m = String(ym || '').match(/^(\d{4})-(\d{2})/); return m ? m[1] + '년 ' + Number(m[2]) + '월' : ym; }
   function md(d) { return d ? Number(d.slice(5, 7)) + '/' + Number(d.slice(8, 10)) : ''; }
   function monthSel(act, list, cur) {
+    if (inClose() && act !== 'cmonth') return '<b>' + esc(ymText(cur)) + '</b>';   // 월 마감에서는 위에서 고른 달로만
     return '<select class="chip" data-adm="' + act + '" aria-label="달 고르기">' + (list || []).map(function (m) { return '<option value="' + esc(m) + '"' + (m === cur ? ' selected' : '') + '>' + esc(ymText(m)) + '</option>'; }).join('') + '</select>';
   }
   function banner(t, kind) { return t ? '<div class="banner' + (kind ? ' ' + kind : '') + '" role="' + (kind ? 'status' : 'alert') + '">' + esc(t) + '</div>' : ''; }
@@ -1623,10 +1630,182 @@
     return true;
   }
 
+  /* ======================= 월 마감: 올리기 → 고정 내역 → 평가액 → 정산을 한 화면에서 =======================
+     새로 만든 표는 없고 각 메뉴의 화면을 그대로 넣어요. 끝났는지는 시트에서 받은 내용으로만 판단해서,
+     다른 메뉴나 시트에서 한 일도 그대로 반영돼요. 이 PC에는 '이대로 끝내기'를 누른 단계만 남겨요. */
+  var LS_CLOSE = 'dash.admin.close.v1';
+  var C = { month: '', step: '', fx: '', ok: {} };
+  try { C.ok = JSON.parse(localStorage.getItem(LS_CLOSE) || '{}') || {}; } catch (e) { /* 처음부터 */ }
+  var CS = [['upload', '가계부 올리기'], ['fixed', '고정 내역'], ['vals', '월말 평가액'], ['settle', '정산']];
+  function inClose() { return (location.hash || '').slice(1) === 'close'; }
+  function cName(k) { return CS.filter(function (x) { return x[0] === k; })[0][1]; }
+  function cMonths() {   // 이번 달부터 넉 달 (고정 내역 화면에서 고를 수 있는 지난달과 같음)
+    var d = new Date(), out = [];
+    for (var i = 0; i < 4; i++) { var x = new Date(d.getFullYear(), d.getMonth() - i, 1); out.push(x.getFullYear() + '-' + ('0' + (x.getMonth() + 1)).slice(-2)); }
+    return out;
+  }
+  function cEnd() { var p = C.month.split('-'); return C.month + '-' + ('0' + new Date(+p[0], +p[1], 0).getDate()).slice(-2); }
+  function cRunning() { return mToday() < cEnd(); }   // 아직 안 끝난 달
+  function cM() { return Number(C.month.slice(5)) + '월'; }
+  function cFresh() {   // 네 단계가 보는 내용을 한꺼번에 시트와 다시 맞춤
+    [L, F, V, T, Y].forEach(function (o) { if (!o.loading && !o.busy && Date.now() - (o.at || 0) > AGE) { o.old = true; o.loadErr = ''; } });
+    setTimeout(prefetch, 0);
+  }
+  function cEnter() {   // 메뉴를 옮길 때: 들어오면 남은 단계부터, 나가면 정산 메뉴가 없는 달에 머물지 않게
+    C.step = ''; C.fx = '';
+    if (inClose()) { S.done = null; if (on()) cFresh(); }
+    else if (T.data && !tMonth()) { T.picked = false; T.month = T.data.cur; }
+  }
+  // 다른 달에서 고치던 것이 있으면 말없이 버리지 않고 먼저 물어봄
+  function cHeld(k) {
+    if (k === 'vals') return V.month !== C.month && Object.keys(V.edit).length > 0;
+    return k === 'fixed' && F.month !== C.month && !!F.data && fChanged().length > 0;
+  }
+  function cStart() {   // 각 화면을 마감하는 달로 맞추고, 처음이면 아직 안 끝난 단계를 고름
+    if (cMonths().indexOf(C.month) < 0) C.month = cMonths()[new Date().getDate() >= 25 ? 0 : 1];
+    var m = C.month;
+    if (V.month !== m && !V.busy && !cHeld('vals')) { V.month = m; V.picked = true; V.edit = {}; V.msg = ''; V.err = ''; }
+    if (!T.busy) { if (T.month !== m) T.err = ''; T.month = m; T.picked = true; }
+    if (F.month !== m && C.fx !== m && !F.busy && !cHeld('fixed')) {
+      C.fx = m; F.month = m; F.picked = true; F.edit = {}; F.del = {}; F.done = null; F.msg = ''; F.err = ''; F.old = true; pull('fixed');
+    }
+    for (var i = 0; !C.step && i < CS.length; i++) {
+      var s = cStat(CS[i][0]).s;
+      if (s === 'wait') return;
+      if (s !== 'done' || i === CS.length - 1) C.step = CS[i][0];
+    }
+  }
+  function cSkipFixed() {   // 마감하는 달이 아닌 고정 내역은 파일과 함께 들어가지 않게 빼 둠 (체크하면 넣을 수 있음)
+    if (!inClose() || !S.pv) return;
+    (S.pv.fixed || []).forEach(function (o) { S.skipFixed[o.r] = String(o.d).slice(0, 7) !== C.month; });
+  }
+  function cSave() { try { localStorage.setItem(LS_CLOSE, JSON.stringify(C.ok)); } catch (e) { /* 저장 못 하면 이번만 */ } }
+
+  /* 단계 상태: wait 받는 중 · err 못 받음 · todo 할 일 · part 확인하고 넘길 수 있음 · done 끝. chk = 시트와 다시 맞추는 중 */
+  function cStat(k) {
+    var o = k === 'upload' ? L : SC[k].box, r = cRaw(k, o);
+    if (r.s === 'part' && !r.hold && (C.ok[C.month] || {})[k] === r.t) { r.s = 'done'; r.ok = true; }   // 그 뒤로 내용이 바뀌면 다시 확인
+    if (r.s !== 'wait' && r.s !== 'err') { if (o.loadErr) r.err = o.loadErr; else r.chk = !ready(o); }
+    return r;
+  }
+  function cRaw(k, o) {
+    var m = C.month, end = cEnd(), none = o.loadErr ? { s: 'err', t: '불러오지 못했어요' } : { s: 'wait', t: '확인하는 중…' };
+    if (!o.data) return none;
+    if (cHeld(k)) return { s: 'todo', t: '다른 달을 고치던 중이에요' };
+    if (k === 'upload') {
+      if (S.pv && (!S.pv.manual || M.rows.length)) return { s: 'todo', t: '아직 안 넣은 내역이 있어요' };
+      if (!F.data && !F.loadErr) return { s: 'wait', t: '확인하는 중…' };
+      var sig = function (x) { return [x.t, x.s, x.n, numIn(x.a)].join('|'); }, fx = {};
+      ((F.data && F.data.items) || []).forEach(function (x) { fx[sig(x)] = true; });
+      // 고정 내역, 정산, 통장 이자처럼 앱이 넣는 줄만 있는 달은 아직 안 올린 달
+      var mine = (L.rows || []).filter(function (x) { return x.d.slice(0, 7) === m && x.m !== '정산' && x.n !== '회비 통장 이자' && !fx[sig(x)]; });
+      if (!mine.length) return { s: 'todo', t: '아직 안 올렸어요' };
+      var last = mine.reduce(function (a, x) { return x.d > a ? x.d : a; }, ''), t = md(last) + '까지 ' + comma(mine.length) + '줄';
+      if (cRunning()) return { s: 'part', hold: true, t: t, why: '아직 ' + cM() + '이 안 끝났어요. 지금까지 쓴 내역은 미리 올려도 되고, 달이 끝나면 나머지를 다시 올려 주세요. 이미 넣은 줄은 건너뛰어요.' };
+      if (Number(last.slice(8)) < Number(end.slice(8)) - 3) return { s: 'part', t: t, why: cM() + ' 내역이 ' + md(last) + '까지만 있어요. 그 뒤에 쓴 게 더 있으면 파일을 다시 올려 주세요.' };
+      return { s: 'done', t: t };
+    }
+    if (k === 'fixed') {
+      if (o.data.month !== m) return none;
+      var n = fChanged().length;
+      if (n) return { s: 'todo', t: '저장 안 한 줄 ' + n + '개' };
+      if (o.data.pending) return { s: 'todo', t: '넣을 내역 ' + o.data.pending + '건' };
+      var blank = o.data.items.filter(function (x) { return x.use && !(numIn(x.a) > 0); });
+      if (blank.length) return { s: 'part', t: '금액이 빈 줄 ' + blank.length + '개', why: '금액이 비어서 안 들어간 줄이 있어요: ' + blank.map(function (x) { return x.n || x.s; }).join(', ') + '. 금액을 적고 저장하면 넣을 수 있어요.' };
+      return { s: 'done', t: '모두 들어갔어요' };
+    }
+    if (k === 'vals') {
+      var its = o.data.items, miss = its.filter(function (it) { return !(it.recs || []).some(function (x) { return x.d >= m + '-01' && x.d <= end; }); });
+      var ch = V.month === m ? vChanged().length : 0, cnt = (its.length - miss.length) + ' / ' + its.length + '개 저장';
+      if (ch) return { s: 'todo', t: cnt + ' · 저장할 계좌 ' + ch + '개' };
+      if (miss.length) return { s: 'part', t: cnt, why: '비어 있는 계좌: ' + miss.map(function (it) { return it.acct; }).join(', ') + '. 이번 달에 적을 게 없으면 이대로 끝내도 돼요.' };
+      return { s: 'done', t: cnt };
+    }
+    var x = o.data.months.filter(function (y) { return y.month === m; })[0], yr = Y.data && Y.data.year;
+    if (!x) return yr && String(yr) !== m.slice(0, 4)
+      ? { s: 'todo', t: '조회 연도가 ' + yr + '년이에요', why: '정산은 조회 연도의 달만 할 수 있어요. 지금은 ' + yr + '년이에요.', link: ['#admin', '조회 연도 바꾸기'] }
+      : { s: 'todo', t: '정산할 숫자가 없어요' };
+    if (x.rows.length) return { s: 'todo', t: '넣을 줄 ' + x.rows.length + '개' };
+    var bad = x.notes.filter(function (y) { return /찾지 못해|비어 있어요/.test(y); });
+    if (bad.length) return { s: 'todo', t: '확인이 필요해요', why: bad.join(' · ') };
+    return { s: 'done', t: '더 넣을 줄이 없어요' };
+  }
+
+  function cSteps() {
+    return '<ol class="csteps" data-sync="csteps">' + CS.map(function (x, i) {
+      var st = cStat(x[0]), cls = st.s === 'done' ? 'done' : st.s === 'part' ? 'part' : '';
+      return '<li class="' + cls + '"><button data-adm="cstep" data-k="' + x[0] + '"' + (C.step === x[0] ? ' aria-current="step"' : '') + '><span class="num" aria-hidden="true">' + (st.s === 'done' ? '✓' : i + 1) + '</span>' +
+        '<span class="tx"><b>' + esc(x[1]) + '</b><small>' + esc(st.err ? '새 내용을 받지 못했어요' : st.chk ? '시트에서 확인하는 중…' : st.t) + (st.s === 'done' ? '<span class="sr"> (끝남)</span>' : '') + '</small></span></button></li>';
+    }).join('') + '</ol>';
+  }
+  function cNote() {
+    var k = C.step, st = cStat(k), out = '', i = CS.map(function (x) { return x[0]; }).indexOf(k);
+    if (k === 'upload' && (st.s === 'err' || st.err)) out += '<div class="banner" role="alert">' + esc(st.err || L.loadErr) + ' <button class="linkbtn" data-adm="again" data-k="ledger">다시 불러오기</button></div>';
+    if (k === 'upload' && S.pv) {
+      var cut = (S.pv.fixed || []).filter(function (o) { return S.skipFixed[o.r] && String(o.d).slice(0, 7) !== C.month; }).length;
+      if (cut) out += '<div class="banner" role="status">' + cM() + '이 아닌 고정 내역 ' + cut + '건은 빼 뒀어요. ' + cM() + ' 고정 내역은 다음 단계에서 넣어요.</div>';
+    }
+    if (k === 'settle' && st.s !== 'done') {
+      var left = ['upload', 'fixed'].filter(function (x) { return ['todo', 'part', 'err'].indexOf(cStat(x).s) >= 0; });
+      if (left.length) out += '<div class="banner" role="status">' + left.map(cName).join(', ') + ' 단계가 아직 남았어요. 먼저 끝내야 정산 금액이 맞아요.</div>';
+    }
+    if (st.s === 'done' && !st.chk && !st.err) {
+      var left2 = CS.filter(function (x) { var y = cStat(x[0]); return y.s !== 'done' || y.chk || y.err; });
+      if (!left2.length) {
+        var dec = C.month.slice(5) === '12' && Y.data && String(Y.data.year) === C.month.slice(0, 4);
+        out += '<section class="card donecard"><span class="okmark" aria-hidden="true">✓</span><div><b>' + esc(ymText(C.month)) + ' 마감이 끝났어요</b><span>' + (dec ? '한 해가 끝났으니 조회 연도를 ' + (Y.data.year + 1) + '년으로 바꾸면 돼요.' : '네 단계가 모두 시트에 들어갔어요.') + '</span></div><div class="foot-btns">' +
+          (dec ? '<a class="btn sm" href="#admin">조회 연도 바꾸기</a>' : '<button class="btn sm" data-adm="todash">대시보드에서 보기</button>') + '</div></section>';
+      } else {
+        var nx = CS.slice(i + 1).concat(CS.slice(0, i)).filter(function (x) { return left2.indexOf(x) >= 0; })[0];
+        out += '<div class="cnext"><span><b>' + esc(cName(k)) + ' 단계는 끝났어요</b>' + (st.ok ? ' <button class="linkbtn" data-adm="cundo" data-k="' + k + '">끝낸 것 취소</button>' : '') + '</span>' + (nx ? '<button class="btn sm" data-adm="cstep" data-k="' + nx[0] + '">다음: ' + esc(nx[1]) + '</button>' : '') + '</div>';
+      }
+    } else if (st.why && !st.chk) {
+      out += '<div class="cnext part"><span>' + esc(st.why) + '</span>' + (st.link ? '<a class="btn ghost sm" href="' + st.link[0] + '">' + esc(st.link[1]) + '</a>' : st.s === 'part' && !st.hold ? '<button class="btn ghost sm" data-adm="cok" data-k="' + k + '">이대로 끝내기</button>' : '') + '</div>';
+    }
+    return '<div class="cnote" data-sync="cnote">' + out + '</div>';
+  }
+  function cBody() {
+    var k = C.step;
+    if (!k) return again('', 'ledger');
+    if (cHeld(k)) return '<section class="card filecard"><div><b>' + esc(ymText(k === 'vals' ? V.month : F.month)) + ' ' + esc(cName(k)) + '에 저장하지 않은 내용이 있어요</b><span>그 메뉴에서 저장하고 오거나, 버리고 ' + cM() + '을 열어요.</span></div><a class="btn ghost sm" href="#' + k + '">저장하러 가기</a><button class="btn ghost sm" data-adm="cdrop" data-k="' + k + '">버리고 ' + cM() + ' 열기</button></section>';
+    if (k === 'fixed' && F.data && F.data.month !== C.month) return head('고정 내역', '', 0) + again(F.loadErr, 'fixed');
+    if (k !== 'upload') return draw(k);
+    var d = S.done;
+    return (d ? '<div class="banner ok" role="status">' + comma(d.count) + '줄을 가계부 기록에 넣었어요. 잘못 넣었으면 <a href="#history">올리기 기록</a>에서 되돌릴 수 있어요.</div>' : '') + viewUpload();
+  }
+  function viewClose() {
+    return '<header class="adm-head"><div><h1>월 마감</h1><p class="adm-sub">한 달 가계부를 네 단계로 끝내요. 남은 단계부터 열리고, 눌러서 오갈 수 있어요.</p></div>' + monthSel('cmonth', cMonths(), C.month) + '</header>' +
+      cSteps() + (C.step ? cNote() : '') + cBody();
+  }
+  // 지금 단계가 아닌 내용이 도착했을 때 위쪽 단계 표시와 안내만 바꿈 (적던 칸은 그대로)
+  function paint() {
+    if (!inClose() || !on() || !document.querySelector('#app .csteps')) return;
+    if (!C.step) { host.render(); return; }
+    cStart();
+    var t = document.createElement('div'); t.innerHTML = cSteps() + cNote();
+    ['csteps', 'cnote'].forEach(function (k) { var a = document.querySelector('#app [data-sync="' + k + '"]'), b = t.querySelector('[data-sync="' + k + '"]'); if (a && b && a.outerHTML !== b.outerHTML) a.replaceWith(b); });
+  }
+  function clickC(a, t) {
+    var k = t.getAttribute('data-k');
+    if (a === 'cstep') { if (C.step !== k) { C.step = k; if (k !== 'upload' && !S.busy) S.done = null; } host.render(); window.scrollTo(0, 0); }
+    else if (a === 'cok' || a === 'cundo') { var o = C.ok[C.month] = C.ok[C.month] || {}; if (a === 'cok') o[k] = cStat(k).t; else delete o[k]; cSave(); host.render(); }
+    else if (a === 'cdrop') { if (k === 'vals') V.edit = {}; else { F.edit = {}; F.del = {}; C.fx = ''; } host.render(); }
+    else return false;
+    return true;
+  }
+  function changeC(a, t) {
+    if (a !== 'cmonth') return false;
+    var dirty = Object.keys(V.edit).length || (F.data && fChanged().length);
+    if (V.busy || F.busy || T.busy || S.busy || (dirty && !window.confirm('저장하지 않은 변경이 있어요. 버리고 다른 달로 갈까요?'))) { t.value = C.month; return true; }
+    if (dirty) { V.edit = {}; F.edit = {}; F.del = {}; }
+    C.month = t.value; C.step = ''; C.fx = ''; S.done = null; cSkipFixed(); host.render();
+    return true;
+  }
+
   /* ---------- 동작 ---------- */
   function click(t) {
     var a = t.getAttribute('data-adm');
-    if (clickM(a, t) || click2(a, t) || click3(a, t) || click4(a, t) || click5(a, t)) return true;
+    if (clickM(a, t) || click2(a, t) || click3(a, t) || click4(a, t) || click5(a, t) || clickC(a, t)) return true;
     if (a === 'filter') { var k = t.getAttribute('data-k'); S.filter = S.filter === k && k !== 'all' ? 'all' : k; host.render(); }
     else if (a === 'cancel') {
       if (S.busy) return;
@@ -1674,7 +1853,7 @@
     (p.manual ? api('manualInsert', { manual: manual }) : api('insert', { id: p.id, edits: edits, skip: pick(S.skip), take: pick(S.take), skipFixed: pick(S.skipFixed), manual: manual }))
       .then(function (d) {
         mReset(); S.done = d; S.pv = null; S.step = 'pick'; stale([T, Y, F, L, H]);
-        location.hash = '#history';
+        if (inClose()) window.scrollTo(0, 0); else location.hash = '#history';
         host.refresh(true);
       })
       .catch(function (e) {
@@ -1685,7 +1864,7 @@
   }
   function change(t) {
     var a = t.getAttribute('data-adm');
-    if (changeM(a, t) || change2(a, t) || change3(a, t) || change4(a, t) || change5(a, t)) return true;
+    if (changeM(a, t) || change2(a, t) || change3(a, t) || change4(a, t) || change5(a, t) || changeC(a, t)) { paint(); return true; }
     if (a === 'file') { readFile(t.files && t.files[0]); t.value = ''; }
     else if (a === 'edit') {
       var r = t.getAttribute('data-r'), f = t.getAttribute('data-f');
@@ -1706,25 +1885,27 @@
     else return false;
     return true;
   }
-  function drop(e) {
-    if (!on() || (location.hash || '').slice(1) !== 'upload' || S.step !== 'pick') return;
+  function atUpload() { return (location.hash || '').slice(1) === 'upload' || (inClose() && C.step === 'upload'); }
+  function dropFile(e) {
+    if (!on() || !atUpload() || S.step !== 'pick') return;
     e.preventDefault();
     var f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
     if (f) readFile(f);
   }
-  document.addEventListener('dragover', function (e) { if (on() && (location.hash || '').slice(1) === 'upload') { e.preventDefault(); var d = document.getElementById('adm-drop'); if (d) d.classList.add('over'); } });
+  document.addEventListener('dragover', function (e) { if (on() && atUpload()) { e.preventDefault(); var d = document.getElementById('adm-drop'); if (d) d.classList.add('over'); } });
   document.addEventListener('dragleave', function (e) { var d = document.getElementById('adm-drop'); if (d && !e.relatedTarget) d.classList.remove('over'); });
-  document.addEventListener('drop', drop);
+  document.addEventListener('drop', dropFile);
   window.addEventListener('beforeunload', function (e) { if (S.busy || M.rows.length) { e.preventDefault(); e.returnValue = ''; } });
 
   // 설정 화면을 나가면 고르다 만 연도와 안내는 지워요 (받아 둔 내용은 남겨서 다음에 바로 보여 줌)
-  window.addEventListener('hashchange', function () { lastView = ''; if (!I.busy) I = { total: '', res: null, busy: '', err: '', msg: '' }; if ((location.hash || '').slice(1) !== 'admin' && !Y.busy) { Y.pick = Y.data ? Y.data.year : 0; Y.err = ''; Y.msg = ''; } });
+  window.addEventListener('hashchange', function () { lastView = ''; cEnter(); if (!I.busy) I = { total: '', res: null, busy: '', err: '', msg: '' }; if ((location.hash || '').slice(1) !== 'admin' && !Y.busy) { Y.pick = Y.data ? Y.data.year : 0; Y.err = ''; Y.msg = ''; } });
 
   var resizeT = null;
   window.addEventListener('resize', function () { clearTimeout(resizeT); resizeT = setTimeout(function () { if (host) host.render(); }, 150); });
 
   // 지금 보고 있는 목록이 무엇인지: 이 값이 그대로면 다시 그려도 스크롤 위치를 지켜요 (필터·달을 바꾸면 맨 위부터)
   function listKey(route) {
+    if (route === 'close') return [C.month, C.step, C.step && listKey(C.step)].join('|');
     if (route === 'upload') return [S.step, S.pv && S.pv.id, S.filter].join('|');
     if (route === 'ledger') return [L.month, L.t, L.q].join('|');
     return String(route === 'vals' ? V.month : route === 'settle' ? T.month : route === 'fixed' ? F.month : route === 'cats' ? K.tab + K.t : route === 'plans' ? P.tab : '');
@@ -1734,6 +1915,6 @@
     init: function (h) { host = h; restore(); setTimeout(prefetch, 500); },
     forget: function () { wipe(); },
     on: on, wide: wide, isAdmin: isAdmin, side: side, view: view, click: click, change: change, listKey: listKey, keyCard: keyCard, duesBox: duesBox,
-    routes: ['upload', 'history', 'ledger', 'vals', 'settle', 'fixed', 'accounts', 'cats', 'plans', 'admin']
+    routes: ['close', 'upload', 'history', 'ledger', 'vals', 'settle', 'fixed', 'accounts', 'cats', 'plans', 'admin']
   };
 })();
