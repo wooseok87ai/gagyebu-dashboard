@@ -519,7 +519,7 @@
         return '<tr><td>' + esc(x.name) + '<div class="tiny">' + esc(x.account) + '</div>' + (x.target > 0 ? '<div class="progress" style="margin:5px 0 3px"><span style="width:' + (Math.max(0, Math.min(1, x.balance / x.target)) * 100).toFixed(0) + '%"></span></div><div class="tiny">목표 ' + comma(x.target) + '</div>' : '') + '</td>' +
           [x.monthly, x.yearIn, x.yearOut].map(function (v) { return '<td class="num">' + (v ? comma(v) : '-') + '</td>'; }).join('') +
           '<td class="num muted">' + (x.lastUsed ? esc(x.lastUsed.slice(5).replace('-', '/')) : '-') + '</td><td class="num"><b>' + won(x.balance) + '</b></td></tr>';
-      }).join('') + '</tbody></table></div>' : '<p class="note">회비가 없어요.</p>');
+      }).join('') + '</tbody></table></div>' + (window.Admin ? Admin.duesBox() : '') : '<p class="note">회비가 없어요.</p>');
 
     var mt = st.monthly, monthly = '';
     if (mt && mt.labels.length) {

@@ -585,7 +585,13 @@
     if (side) { side.hidden = !pc; if (pc) side.innerHTML = Admin.side(route); }
     if (!state.conf || setupOpen) { tabs.hidden = true; app.innerHTML = viewSetup(); return; }
     if (admRoute) { tabs.hidden = true; drawAdmin(); return; }
-    if (pcRoute) { tabs.hidden = true; app.innerHTML = PC.view(route); return; }
+    if (pcRoute) {
+      var ae = document.activeElement, at = ae && ae.id === 'dues-total' ? ae.selectionStart : null;   // 통장 총액을 적는 중에 다시 그려도 그 칸에 머무름
+      tabs.hidden = true; app.innerHTML = PC.view(route);
+      var de = at != null && document.getElementById('dues-total');
+      if (de) { de.focus({ preventScroll: true }); de.setSelectionRange(at, at); }
+      return;
+    }
     tabs.hidden = pc;
     Array.prototype.forEach.call(tabs.querySelectorAll('a'), function (a) {
       if (a.getAttribute('data-tab') === route) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
